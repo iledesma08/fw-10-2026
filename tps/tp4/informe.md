@@ -4,7 +4,7 @@
 
 ### Excepcion del RTL
 
-En `rtl/testbench.sv`, la senal `wire trap;` se encontraba desconectada. Los escenarios de fallo como la ejecucion en modo standalone de `test_data_bss` imprimian `FAIL` y ejecutaban `ebreak`, pero la simulacion no concluia y continuaba indefinidamente. La situacion se resolvio conectando la senal del procesador mediante `wire trap = u_top.trap;`.
+La ejecucion en modo standalone de `test_data_bss` imprimia `FAIL`, pero la simulacion no concluia y continuaba indefinidamente. La razon estaba en `rtl/testbench.sv`: la senal `wire trap` estaba desconectada, y conectandola con `wire trap = u_top.trap` se resolvio.
 
 ## Hito 1 - Reconocimiento del arranque original
 
@@ -18,15 +18,15 @@ riscv64-unknown-elf-objdump -d fw/build/standalone.elf
 riscv64-unknown-elf-nm -n fw/build/standalone.elf
 ```
 
-- Se observa como primera palabra a `00040117` en direccion 0x0, que se desensambla como `auipc sp,0x40`. La instruccion siguiente conserva el valor mediante `mv sp,sp` y juntas implementan `la sp,_stack_top`, que es la primera instruccion de la seccion `_start` de `startup.S`
+- Se observa como primera palabra a `00040117` en la direccion 0x0, que se desensambla como `auipc sp,0x40`. La instruccion siguiente conserva el valor mediante `mv sp,sp` y juntas implementan `la sp,_stack_top`, que es la primera instruccion de la seccion `_start` de `startup.S`
 
-- `_start` queda en cero porque FLASH empieza en cero, el script reune .text y la receta pasa startup.S antes de print.c. ENTRY(_start) escribe en la cabecera ELF que la entrada del programa es el valor de ese simbolo. No ubica automaticamente el simbolo, no ordena moverlo al principio de FLASH ni configura el reset del hardware. El Pico de este TP empieza fisicamente en 0x0 por su configuracion en `rtl/top.v`
+- Para responder por que `_start` queda en `0x0` mire `fw/linker.ld` y `fw/startup.S`: en `linker.ld` vi que la región memoria flash empieza en `0x00000000` y que `.text` es la primera sección que se ubica ahí. Ademas, en `startup.S` vi que `_start` está al principio de `.text`. Esto me indica que `_start` queda dentro de la flash y en la primera posición de su código. Ademas, en el Makefile de fw al compilador se le pasa `startup.S` antes que `print.c` y el resto de los `.c`. Esto me indica que el linker apila las secciones `.text` en ese mismo orden y por eso `_start` termina en `0x0`.
 
-- Al enlazar una variante temporal con print.c antes de startup.S, uart0_send.part.0 queda en 0x0 y `_start` en 0x1d8 (fue desplazado). De esta forma, ENTRY seguira apuntando a `_start`, ahora en 0x1d8, pero el core seguiria empezando en 0x0: ejecutaria una rutina distinta, sin haber preparado el entorno. Por eso importa ubicar explicitamente el arranque
+- Si se invierte el orden y print.c se linkea antes que startup.S, al correr `nm -n` vemos que `uart0_send.part.0` paso a `0x0` y `_start` se desplazó a `0x1d8`, aunque `linker.ld` seguia teniendo `ENTRY(_start)`. De esta forma, ENTRY seguira apuntando a `_start`, ahora en 0x1d8, pero el core seguiria empezando en 0x0: ejecutaria una rutina distinta, sin haber preparado el entorno. Por eso importa ubicar explicitamente el arranque
 
 ### 2. Secciones huerfanas y globales
 
-Una seccion huerfana es una seccion de entrada que el linker script (`linker.ld`) no indica donde colocar. El linker puede crearle una seccion de salida y elegir su ubicacion. No significa que se haya perdido ni que la compilacion necesariamente falle.
+Una seccion huerfana es una seccion de entrada que el linker script (`linker.ld`) no indica donde colocar. El linker puede crearle una seccion y elegir su ubicacion. No significa que algo esta mal ni que la compilacion necesariamente falle.
 
 ```sh
 make -C fw clean
@@ -65,37 +65,37 @@ riscv64-unknown-elf-objdump -t fw/build/standalone.elf
 00020004 g     O .sbss  00000004 int_1
 ```
 
-De esta forma, las variables se encuentran en `.sbss` (en las direcciones 0x20008, 0x20004 y 0x20000 dentro de RAM). La seccion ocupa doce bytes y es NOBITS, lo que significa que ocupa espacio en memoria sin almacenar esos bytes como contenido de esa seccion en el ELF. El linker la coloco en RAM, pero eso no ejecuta ninguna instruccion para ponerla en cero.
+De esta forma, las variables `int_0`, `int_1` e `int_2` se encuentran en `.sbss` (especificamente, en las direcciones 0x20008, 0x20004 y 0x20000 dentro de RAM). El linker la coloco en RAM, pero no se ejecuta ejecuta ninguna instruccion para limpiarlas con cero todavia.
 
 El patron .bss* en `linker.ld` no captura .sbss porque esta ultima comienza por .s, por eso termina siendo huerfana.
 
 ### 3. Comparacion con "De 0 a main"
 
-El arranque original `startup.S` unicamente inicializa el puntero de pila (`la sp, _stack_top`), salta de inmediato a `main` mediante `call main` y queda en un bucle. Para dar a un programa C el estado inicial que espera, faltan dos tareas:
+El arranque original `startup.S` unicamente inicializa el stack pointer (`la sp, _stack_top`), salta de inmediato a `main` mediante `call main` y queda en un bucle. Para dar a un programa en C el estado inicial que espera, faltan dos tareas:
 
 - Copiar los datos inicializados (.data y .sdata) en ROM/FLASH a RAM
-- Limpiar .bss/.sbss: en C, las variables globales sin inicializador deben comenzar en cero. Reservar sus direcciones en el ELF no limpia la RAM
+- Limpiar .bss/.sbss: en C, las variables globales sin inicializador deben comenzar en cero. Reservar sus direcciones en el ELF no limpia la RAM (lo que dije dije antes para `int_0`, `int_1` e `int_2`)
 
-A pesar de esta deficiencia, la simulacion standalone de `test_fw_status` termina reportando exito con 0xFF. Este comportamiento constituye un **falso positivo** que se explica por tres factores
+A pesar de esto, la simulacion standalone de `test_fw_status` termina reportando exito con 0xFF. Este comportamiento es un **falso positivo** que se explica por tres razones:
 
-1. **El test no valida resultados:** `test_fw_status.c` realiza operaciones aritmeticas iterativas sobre sus variables globales (`int_0`, `int_1`, `int_2`), pero no incluye aserciones ni verifica si los resultados numericos obtenidos son correctos. Al concluir el bucle, escribe incondicionalmente `REG_FW_STATUS = 0xFF`
+1. **El test no valida resultados:** `test_fw_status.c` realiza operaciones aritmeticas sobre sus variables globales (`int_0`, `int_1`, `int_2`), pero no incluye aserciones ni verifica si los resultados obtenidos son correctos. Al concluir el bucle, escribe incondicionalmente `REG_FW_STATUS = 0xFF`
 
-2. **No utiliza variables con valores iniciales (`.data`):** el test solo declara variables no inicializadas (ubicadas en `.sbss`). Al no existir datos iniciales distintos de cero que requieran ser preservados o copiados desde la imagen ROM, la ausencia del bucle de copia de `.data` pasa totalmente inadvertida
+2. **No utiliza variables con valores iniciales (`.data`):** el test solo declara variables no inicializadas (ubicadas en `.sbss`). Al no existir datos iniciales distintos de cero que requieran ser preservados o copiados desde la imagen ROM, la ausencia del bucle de copia de `.data` pasa inadvertida
 
-3. **El simulador enmascara la falta de inicializacion:** el testbench precarga el archivo `fw.hex` exclusivamente en la memoria de instrucciones (`memory_i`), dejando intacta la memoria de datos (`memory_d` / RAM). En Verilator, la RAM no inicializada arranca por defecto con todos sus bits en cero (`0x00000000`); por eso en el simulador las variables de `.sbss` ya leian cero, ocultando la falta de limpieza del startup. En un chip fisico real, una SRAM al energizarse contiene valores residuales aleatorios
+3. **El simulador enmascara la falta de inicializacion:** el testbench precarga el archivo `fw.hex` exclusivamente en la memoria de instrucciones (`memory_i`), dejando intacta la memoria de datos (`memory_d` / RAM). Segun lo que investigue, en Verilator la RAM no inicializada arranca por defecto con todos sus bits en cero (`0x00000000`) y por eso en el simulador las variables de `.sbss` ya leian cero, ocultando la falta de limpieza del startup. En un chip fisico real, esto no seria tan asi porque al energizarse un chip aun contiene valores residuales aleatorios
 
-En conclusion, la observacion de 0xFF solo demuestra que `test_fw_status` completo su flujo programado y **no certifica que el entorno de C este correctamente inicializado**. Esta deficiencia queda evidenciada en el **Hito 6**, donde el test `test_data_bss.c`, que si exige variables inicializadas no nulas y comprueba sus valores antes de declarar exito, falla de manera determinista bajo el startup original y solo pasa al incorporar la rutina completa desarrollada en este trabajo.
+En conclusion, la observacion de 0xFF solo demuestra que `test_fw_status` completo su flujo programado y **no certifica que el entorno este correctamente inicializado**. Esta deficiencia queda evidenciada en el **Hito 6**, donde el test `test_data_bss.c`, que si exige variables inicializadas no nulas y comprueba sus valores antes de declarar exito, falla bajo el startup original y solo pasa al incorporar la rutina completa desarrollada en este trabajo.
 
 ## Hito 6 - Inicializacion de .data y .bss
 
-Para verificar si el entorno de C se inicializa correctamente, se utiliza el test `test_data_bss.c`. A diferencia del test inicial, este define variables globales con valores iniciales (`tp4_data_word = 0x1234ABCD` en `.sdata` y `tp4_data_array` en `.data`) y variables en cero (`.sbss`/`.bss`), declaradas como `volatile`, que le indica al compilador que conserve cada lectura y escritura efectiva en memoria, evitando que el optimizador suprima los accesos
+Para verificar si el entorno se inicializa correctamente, se utiliza el test `test_data_bss.c`. A diferencia del test inicial, este define variables globales con valores iniciales (`tp4_data_word = 0x1234ABCD` en `.sdata` y `tp4_data_array` en `.data`) y variables en cero (`.sbss`/`.bss`), declaradas como `volatile`, lo que le indica al compilador que conserve cada lectura y escritura efectiva en memoria, evitando que el optimizador suprima los accesos por ejemplo
 
 El programa comprueba cada valor y solo escribe `0xFF` (`PASS`) si todos coinciden, ante cualquier discrepancia imprime `FAIL`, escribe `0xBAD` y ejecuta `ebreak` (`TRAP!`)
 
 Para comparar el comportamiento, se simula el mismo test bajo dos caminos de arranque:
 
 1. **Combinado:** Bootloader + `app_startup.S`, que implementa los bucles de copia de `.data`/`.sdata` a RAM y puesta a cero de `.bss`/`.sbss`.
-2. **Standalone (`STANDALONE=1`):** arranque original `startup.S`, que solo carga `sp` y salta a `main` sin inicializar la memoria.
+2. **Standalone:** arranque original `startup.S`, que solo carga `sp` y salta a `main` sin inicializar la memoria.
 
 ```sh
 make -C fw sim APP_SRC="print.c test_data_bss.c" VER_FLAGS="--binary -Wno-fatal -f filelist.f"
@@ -111,7 +111,7 @@ make -C fw sim STANDALONE=1 APP_SRC="print.c test_data_bss.c" VER_FLAGS="--binar
 
 El flujo standalone falla porque `startup.S` **no copia las secciones de datos desde ROM a RAM**. Como consecuencia, las variables globales leen el contenido residual de la RAM (`0x00000000` en el simulador) en lugar de sus valores iniciales, provocando que el test detecte el error, escriba `0xBAD` y detenga la simulacion mediante `ebreak`
 
-> *Nota sobre `.bss`:* Que las variables sin inicializar lean cero en standalone no demuestra que hayan sido limpiadas, sino que coincide con el estado inicial en ceros de la memoria RAM en Verilator. La ausencia de copia en `.data`/`.sdata` es lo que demuestra de forma inequivoca la deficiencia del arranque original.
+> *Nota sobre `.bss`:* Que las variables sin inicializar lean cero en standalone no demuestra que hayan sido limpiadas, sino que coincide con el estado inicial en ceros de la memoria RAM en Verilator. La ausencia de copia en `.data`/`.sdata` es lo que demuestra la deficiencia del arranque original.
 
 ## Hito 8
 
@@ -119,7 +119,7 @@ Al principio me costo entender que era exactamente lo que se me pedia en este hi
 
 Al profundizar en la consigna y en el codigo entendi que en sistemas embebidos existe una distancia enorme entre **lo que el linker cree que genero** y **lo que fisicamente termina cargado en la memoria de la CPU**. Que una compilacion o un script empaquetador terminen sin errores no garantiza que los bytes hayan quedado donde el procesador los espera
 
-El Hito 8 existe para contrastar fuentes independientes sin confiar ciegamente en ninguna:
+De esta forma, el Hito 8 existe para contrastar fuentes independientes sin confiar ciegamente en ninguna:
 
 1. **El archivo ELF y los mapas (`bl.map`, `app.map`):** Indican donde planifico el linker ubicar cada seccion, funcion y variable.
 
@@ -129,13 +129,13 @@ El Hito 8 existe para contrastar fuentes independientes sin confiar ciegamente e
 
 4. **La ejecucion real:** Lo que la CPU hace cuando empieza a ejecutar instrucciones desde el reset
 
-Osea, el corazon de este hito es auditar de punta a punta el contrato entre el Bootloader y el Firmware. Por ejemplo: verificar que si el linker ubico `Reset_Handler` en `0x1018`, ese valor figure efectivamente en el campo `reset_handler` del header en `0x1014`, que el testbench cargue esa palabra en `0x1014`, y que el Bootloader lea esa posicion para saltar al codigo de la aplicacion
+Osea, el corazon de este hito es auditar de punta a punta el contrato entre el Bootloader y el Firmware. Por ejemplo: verificar que si el linker ubico `Reset_Handler` en `0x1018`, que ese valor figure efectivamente en el campo `reset_handler` del header en `0x1014`, que el testbench cargue esa palabra en `0x1014`, y que el Bootloader lea esa posicion para saltar al codigo de la aplicacion
 
 Despues de entender globalmente el hito, ya pude hacer cada paso mejor:
 
 ### Paso 1: Ubicacion en memoria y relacion entre Lineas, Indices y Direcciones
 
-El primer paso consistio en localizar el Bootloader y el header del Firmware dentro de la imagen integrada `fw.hex`.
+El primer paso consistio en localizar el Bootloader y el header del Firmware dentro de `fw.hex`.
 
 El testbench carga la memoria secuencialmente palabra por palabra desde la direccion `0x0`. Por lo tanto:
 
@@ -173,7 +173,7 @@ loading: 00000405 -> 00001018
 
 Aparece el mismo numero (`00001018`) porque **la linea 1030 del `.hex` es el dato que el testbench lee e imprime en el log**. Y ese valor `0x1018` es el contenido del campo: la direccion de memoria donde empieza `Reset_Handler`.
 
-> Esto significa que en `0x1014` hay un **puntero** cuyo valor es `0x1018`. En `0x1018` residen las instrucciones de codigo. El Bootloader lee el contenido de `0x1014` y salta a `0x1018`. **Si confundieramos direccion con contenido, el procesador intentaria ejecutar el propio header como si fuera codigo.**
+> Esto significa que en `0x1014` hay un **puntero** cuyo valor es `0x1018`, o dicho de otra forma, el Bootloader va a leer el contenido de `0x1014` y saltar a `0x1018`, que es donde residen las instrucciones de codigo. .
 
 En `app/app_startup.S` se declara primero la seccion `.fw_header` que mide 24 bytes, osea va de `0x1000` a `0x1017`, y lo proximo que se define es `Reset_Handler`, por eso queda en `0x1018`
 
@@ -189,7 +189,7 @@ En la linea 1025 de `fw.hex` esta la palabra `46345054`:
   - Direccion `0x1001`: `0x50` (`'P'`)
   - Direccion `0x1002`: `0x34` (`'4'`)
   - Direccion `0x1003`: `0x46` (`'F'`)
-- Cuando la CPU lee esos 4 bytes juntos como una palabra entera de 32 bits, el valor numerico es `0x46345054`.
+- Cuando la CPU lee esos 4 bytes juntos como una palabra entera de 32 bits, el valor numerico es `0x46345054`, por eso aparece asi en `fw.hex`.
 
 ### Paso 2: Mirar instrucciones y datos con herramientas distintas
 
@@ -210,9 +210,9 @@ Al desensamblar `bl.elf` con `-d`, vemos las instrucciones reales de la tabla de
    ...
 ```
 
-Se observa el salto inicial en `0x0000` hacia `0x14`. Esto ocurre porque la tabla de vectores reserva 5 palabras de 4 bytes (`0x00`, `0x04`, `0x08`, `0x0C` y `0x10`) para interrupciones, juystamente como `bl_reset_handler`, por lo que la logica real del Bootloader comienza inmediatamente despues, en el offset `0x14`.
+Se observa el salto inicial en `0x0000` hacia `0x14`. Esto ocurre porque la tabla de vectores reserva 5 palabras de 4 bytes (`0x00`, `0x04`, `0x08`, `0x0C` y `0x10`) para interrupciones, justamente como `bl_reset_handler`, por lo que la logica real del Bootloader comienza inmediatamente despues, en el offset `0x14`.
 
-Sobre `app.elf` usamos `-s .fw_header` para ver los bytes en crudo, que podemos ver cosas como el TP4F que dije antes
+Sobre `app.elf` usamos `-s .fw_header` para ver los bytes en crudo, que podemos ver cosas como el TP4F del que hable antes
 
 ### Paso 3: Comprobar el puntero de reset desde fuentes distintas
 
@@ -230,7 +230,7 @@ Los tres valores coinciden en **`0x1018`**. Esto valida que el linker, el compil
 
 ### Paso 4: Comprobar la inicializacion de memoria (VMA vs LMA)
 
-Aca se analiza como viajan las variables globales inicializadas (`.data`) y las que van a cero (`.bss`):
+Aca se analiza que pasa con las variables globales inicializadas (`.data`) y las que van a cero (`.bss`):
 
 ```bash
 $ riscv64-unknown-elf-readelf -S -l fw/build/app.elf
@@ -256,7 +256,7 @@ $ make -C fw check
 
 Se toma el archivo empaquetado `fw/build/fw.hex` y lo compara palabra por palabra contra las lineas `loading: ...` registradas en `fw/build/sim.log`. No simula de nuevo, sino que audita el log que ya existe. Por eso debe ejecutarse inmediatamente despues de una simulacion limpia y valida
 
-Este tipo de tests nos permiten confirmar que **el transporte y la carga de la imagen en la memoria del core fueron exitosos**. Si el test hubiese fallado con un `FAIL` pero `make check` diera `OK`, sabriamos con certeza que el problema no es de empaquetado ni de carga en memoria, sino un error de logica en el codigo C o en los bucles de copia de `Reset_Handler`.
+Este tipo de tests nos permiten confirmar que **el transporte y la carga de la imagen en la memoria del core fueron exitosos**. Si el test hubiese fallado con un `FAIL` pero `make check` diera `OK`, sabriamos con certeza que el problema no es de empaquetado ni de carga en memoria, sino un error de logica en el codigo C o cosas asi.
 
 > Osea, mi conclusion es que siempre debe existir un archivo o algo que haga toda esta auditoria y contraste entre distintas fuentes de forma automatizada para verificar que todo salio bien. Y esto nos permite diagnosticar si un problema fue en el empaquetado, la carga o algo de la app
 
@@ -268,7 +268,7 @@ Este tipo de tests nos permiten confirmar que **el transporte y la carga de la i
 
 - **Cortex-M:** El hardware no ejecuta codigo en `0x0`, sino que lee automaticamente la tabla de vectores: toma la primera palabra como el valor inicial del SP y la segunda como la direccion del Reset Handler. Son **punteros/datos** interpretados
 
-De esta forma, el firmware adopta un esquema de datos similar al de Cortex-M: al inicio de su imagen en memoria (seccion `.fw_header` en `0x1000`) no coloca instrucciones ejecutables, sino una cabecera con metadatos que incluye el puntero de pila inicial (`initial_sp`) y la direccion de su codigo de arranque (`reset_handler`). La diferencia fundamental es que la PicoRV32 desconoce por completo esta estructura a nivel hardware. Es el Bootloader quien, tras validar la integridad de la imagen, mapea dicha cabecera como una estructura en C, extrae ambos valores y ejecuta una rutina en ensamblador que adopta el nuevo stack (`mv sp, a0`) y transfiere el control hacia el Reset Handler mediante un salto (`jr a1`)
+De esta forma, el firmware adopta un esquema de datos similar al de Cortex-M: al inicio de su imagen en memoria (seccion `.fw_header` en `0x1000`) no coloca instrucciones ejecutables, sino un header con metadatos que incluye el puntero de pila inicial (`initial_sp`) y la direccion de su codigo de arranque (`reset_handler`). La diferencia fundamental es que la PicoRV32 desconoce por completo esta estructura a nivel hardware. Es el Bootloader quien, tras validar la integridad de la imagen, mapea dicho header como una estructura en C, extrae ambos valores y ejecuta una rutina en ensamblador que adopta el nuevo stack (`mv sp, a0`) y transfiere el control hacia el Reset Handler mediante un salto (`jr a1`)
 
 ### 2. Sobre el Makefile
 
@@ -282,12 +282,12 @@ El Makefile orquesta el proceso para transformar el codigo fuente en una imagen 
 
 #### Por que compilar `bl.elf` y `app.elf` por separado?
 
-Porque representan dos entidades de software totalmente independientes con roles, ciclos de vida y layouts de memoria distintos:
+Porque representan dos entidades de software totalmente independientes con roles y layouts de memoria distintos:
 
 - El Bootloader reside en `BL_ROM` (`0x0000`) y tiene prohibido el uso de variables globales en RAM
 - El Firmware reside en `APP_ROM` (`0x1000`) y gestiona sus propias secciones `.data` y `.bss` en RAM (`0x20000`)
 
-Enlazarlos por separado garantiza el aislamiento: evita que el linker resuelva simbolos cruzados accidentalmente (como que el BL llame funciones privadas del FW o comparta codigo sin querer). El unico canal de comunicacion entre ambos es el contrato formal definido por la cabecera (`fw_header_t`) y los registros al momento del salto (`a0` y `a1`). Ademas, en un entorno real, esto permite actualizar el firmware sin necesidad de recompilar ni tocar el bootloader pregrabado.
+Enlazarlos por separado garantiza el aislamiento: evita que el linker resuelva simbolos cruzados accidentalmente (como que el BL llame funciones privadas del FW o comparta codigo sin querer). El unico canal de comunicacion entre ambos es el contrato formal definido por el header (`fw_header_t`) y los registros al momento del salto (`a0` y `a1`). Ademas, en un entorno real, esto permite actualizar el firmware sin necesidad de recompilar ni tocar el bootloader pregrabado.
 
 #### Que direccion usa `objcopy -O binary` para `.data`?
 
@@ -297,7 +297,7 @@ En sistemas embebidos, los valores iniciales de las variables globales deben alm
 
 #### Que agrega `mkimage.py` entre el BL y el FW?
 
-Agrega un relleno de ceros **(padding)** desde el final del binario del Bootloader (alrededor de `0x03F8`) hasta el inicio del slot del Firmware en `0x1000`.
+Agrega un relleno de ceros **(padding)** desde el final del binario del Bootloader (alrededor de `0x03F8`) hasta el inicio del Firmware en `0x1000`.
 
 Este relleno cumple dos propositos fundamentales:
 
@@ -306,7 +306,7 @@ Este relleno cumple dos propositos fundamentales:
 
 ### 3. Diferencia en la palabra 0x100C
 
-La direccion `0x100C` corresponde al campo `image_crc` dentro de la cabecera del Firmware (`0x1000` + offset `0x0C`), y la discrepancia observada entre ambos archivos es intencional por la etapa en la que interviene cada herramienta:
+La direccion `0x100C` corresponde al campo `image_crc` dentro del header del Firmware (`0x1000` + offset `0x0C`), y la discrepancia observada entre ambos archivos es intencional por la etapa en la que interviene cada herramienta:
 
 1. **En `app.elf` (fase de compilacion y enlace):** El compilador y el linker procesan el codigo fuente pero aun no conocen el contenido binario final ni el tamano exacto empaquetado. Por eso, en `app_startup.S` se inicializa este campo con el marcador provisional `FW_IMAGE_CRC_UNSET = 0xFFFFFFFF`. Este valor sirve como un placeholder que indica que la imagen todavia no fue firmada (ningun CRC-8 valido produciria ese numero)
 
@@ -337,7 +337,7 @@ Al comparar el desensamblado del firmware original (`standalone.elf` en `0x0`) c
 
 #### Conclusion
 
-Relinkear el firmware a `0x1000` no produce una simple traslacion aritmetica de bytes en el archivo `.hex`. Ademas de que el nuevo firmware incluye 24 bytes de encabezado (`.fw_header`) y una rutina de arranque mas extensa (`Reset_Handler` con bucles de inicializacion), el desplazamiento de direcciones absolutas obliga al compilador a generar secuencias de instrucciones distintas (`lui` + `addi`), alterando el tamano y la distribucion del codigo maquina resultante
+Relinkear el firmware a `0x1000` no produce una simple traslacion de bytes en el archivo `.hex`. Ademas de que el nuevo firmware incluye 24 bytes de encabezado (`.fw_header`) y una rutina de arranque mas extensa (`Reset_Handler` con bucles de inicializacion), el desplazamiento de direcciones absolutas obliga al compilador a generar secuencias de instrucciones distintas (`lui` + `addi`), alterando el tamano y la distribucion del codigo maquina resultante
 
 ### 5. jr frente a jalr ra y recarga de stack
 
@@ -345,7 +345,7 @@ Relinkear el firmware a `0x1000` no produce una simple traslacion aritmetica de 
 
 La diferencia fundamental esta en si queremos que el procesador guarde o no una direccion de retorno:
 
-- **Si usaramos `jalr ra, 0(a1)`:** Esta instruccion guarda automaticamente en el registro `ra` la direccion siguiente del Bootloader. Eso convertiria al Firmware en una "subrutina" que espera volver. Pero el Firmware es la aplicacion final del sistema, no una funcion subordinada: no tiene que retornar jamas al Bootloader. Si dejaramos esa direccion en `ra` y por cualquier error el Firmware ejecutara una instruccion de retorno, la CPU volveria a caer dentro del codigo del Bootloader, pero con la pila ya cambiada y el contexto destruido, provocando una corrupcion de memoria o un cuelgue impredecible.
+- **Si usaramos `jalr ra, 0(a1)`:** Esta instruccion guarda automaticamente en el registro `ra` la direccion siguiente del Bootloader. Eso convertiria al Firmware en una "subrutina" que espera volver. Pero el Firmware es la aplicacion final del sistema, no una funcion subordinada: no tiene que retornar jamas al Bootloader. Si dejaramos esa direccion en `ra` y por cualquier error el Firmware ejecutara una instruccion de retorno, la CPU volveria a caer dentro del codigo del Bootloader, pero con la pila ya cambiada y el contexto destruido, provocando, por ejemplo, una corrupcion de memoria o un cuelgue impredecible.
 
 - **Por que usamos `jr a1`:** En RISC-V, `jr a1` es equivalente `jalr x0, 0(a1)`. Al indicar como destino el registro `x0` (cableado permanentemente a cero), el hardware descarta fisicamente la direccion de retorno. Comunica de forma explicita que es un salto definitivo y sin regreso. Ademas, justo antes del salto ejecutamos `li ra, 0` para limpiar cualquier retorno viejo que haya quedado en `ra`: si el Firmware alguna vez intentara volver, saltara a la direccion `0x0`, provocando un reinicio limpio o un fallo controlado en vez de ejecutar basura
 
@@ -353,7 +353,7 @@ La diferencia fundamental esta en si queremos que el procesador guarde o no una 
 
 En `app_startup.S`, la primera instruccion de `Reset_Handler` es `la sp, _stack_top`, repitiendo el valor que el Bootloader acaba de colocar en `sp`. Esto responde a principios fundamentales de diseno de software embebido:
 
-1. **Principio de autonomia y robustez:** El Firmware no debe asumir que el entorno previo le dejo un estado de registros perfecto. Para cumplir con el contrato de ejecucion de C, el propio codigo de arranque de la aplicacion tiene la responsabilidad ineludible de garantizar que el puntero de pila sea valido antes de llamar a `main`
+1. **Principio de autonomia y robustez:** El Firmware no debe asumir que el entorno previo le dejo un estado de registros perfecto. Para cumplir con el contrato de ejecucion de C, el propio codigo de arranque de la aplicacion tiene la responsabilidad de garantizar que el puntero de pila sea valido antes de llamar a `main`
 2. **Desacoplamiento del loader:** Esta redundancia permite que el Firmware sea portable e independiente del mecanismo de carga. Si en otro escenario el Firmware se grabara directo en hardware o se ejecutara sin Bootloader, funcionara de manera transparente sin depender de inicializaciones externas
 3. **Costo despreciable:** Al costar solo una instruccion que se ejecuta una unica vez durante el ciclo de vida del procesador, aporta seguridad y robustez arquitectural sin impacto en memoria ni rendimiento.
 
@@ -367,9 +367,9 @@ El Bootloader es un cargador previo: su rol termina cuando valida la imagen y ce
 
 #### Por que ante un error no alcanza con escribir `0xBAD`?
 
-El registro con el valor `0xBAD` sirve como diagnostico para inspeccionar en las ondas (*waveforms*) o en consola que ocurrio, pero no detiene la simulacion.
+El registro con el valor `0xBAD` sirve como diagnostico para inspeccionar en las waveforms* o en consola que ocurrio, pero no detiene la simulacion.
 
-Al evaluar el bucle `REGISTER_FW_STATUS != 32'hFF`, cualquier valor distinto de `0xFF` (incluido `0xBAD`) hace que el testbench continue ejecutandose. Si el software se limitara a escribir `0xBAD` y quedarse en un bucle infinito, la simulacion ciclaria indefinidamente sin terminar nunca
+Al evaluar el bucle `REGISTER_FW_STATUS != 32'hFF`, cualquier valor distinto de `0xFF` (incluido `0xBAD`) hace que el testbench continue ejecutandose. Si el software se limitara a escribir `0xBAD` y quedarse en un bucle infinito, la simulacion seguiria indefinidamente
 
 Para forzar la detencion inmediata por falla, el software debe satisfacer la segunda condicion de salida: `trap == 1`. Por eso, la rutina `bl_fail()` realiza una parada:
 
@@ -409,7 +409,7 @@ Para cumplir con este requisito, la tabla de vectores en `bl_start.S` se diseno 
 - Direccion `0x0C`: `j bl_unexpected`
 - Direccion `0x10`: `j bl_unexpected` (entrada de IRQ)
 
-Esta estructura geometrica supone de forma que cada instruccion `j` ocupa exactamente 4 bytes ($4 \text{ instrucciones} \times 4\text{ bytes} = 16\text{ bytes} = \text{offset } 0x10$)
+Esta estructura supone que cada instruccion `j` ocupa exactamente 4 bytes ($4 \text{ instrucciones} \times 4\text{ bytes} = 16\text{ bytes} = \text{offset } 0x10$)
 
 #### Que pasaria si se compila con `rv32ic` sin `.option norvc`?
 
