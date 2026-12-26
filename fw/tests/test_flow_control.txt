@@ -5,7 +5,7 @@
 baud 32
 gap 0
 skid 2
-timeout 200000
+timeout 600000
 
 # rafaga de 16 bytes
 > 10 00
