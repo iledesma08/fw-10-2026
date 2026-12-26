@@ -7,6 +7,8 @@
  */
 #include "uart1.h"
 
+static uint32_t g_rts = 0u; /* estado actual de CTRL.RTS (0 o UART1_CTRL_RTS) */
+
 void uart1_init(uint32_t baud_div) {
   REG_UART1_BAUD_DIV = baud_div;
   uart1_clear_errors();
@@ -65,15 +67,14 @@ uint32_t uart1_errors(void) {
 }
 
 void uart1_clear_errors(void) {
-  uint32_t rts =
-      REG_UART1_CTRL & UART1_CTRL_RTS;       // Guardar el estado del bit RTS
-  REG_UART1_CTRL = rts | UART1_CTRL_CLR_ERR; // Limpiar los flags de error
-  REG_UART1_CTRL = rts;                      // Restaurar el estado del bit RTS
+  REG_UART1_CTRL =
+      g_rts | UART1_CTRL_CLR_ERR; /* pulso de limpieza sin tocar RTS */
+  REG_UART1_CTRL = g_rts;         /* deja CLR_ERR en 0 en el registro */
 }
 
 /* ---- TP6 ---- */
 
 void uart1_set_rts(int ready) {
-  /* TODO TP6 */
-  (void)ready;
+  g_rts = ready ? UART1_CTRL_RTS : 0u;
+  REG_UART1_CTRL = g_rts;
 }
