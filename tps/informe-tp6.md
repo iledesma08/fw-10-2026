@@ -43,7 +43,54 @@ Por otro lado, como al escribir `REG_UART1_CTRL` se reemplazan los dos bits segu
 
 - De esta forma, `uart1_clear_errors` nunca depende de un valor indeterminado del registro (que si, por ejemplo, leyera un 1 en el bit 0, habilitaria RTS antes de que el firmware este listo).
 - Cada vez que cambie RTS con `uart1_set_rts`, la variable queda sincronizada y `uart1_clear_errors` limpia `OVERRUN` y `FRAME_ERR` manteniendo intacto el RTS actual
+- No es obligatorio para que la UART1 deje de borrar errores pero es buena practica para que el registro no quede con el bit `CLR_ERR` pegado en 1 si alguna parte del codigo o un test lee `REG_UART1_CTRL` despues
 
 > Como en el bootloader `.bss` se pone en 0 antes de `main`, esta garantizado que la variable arranca en 0.
 
+### `flow_control()`
 
+En este paso hay que decidir cuando bajar RTS para que no se llene y cuando subirlo, en cualquier caso es relevante la ecuacion del datasheet:
+
+$$
+L + \text{bytes que llegan entre dos decisiones} + K ≤ UART1_FIFO_DEPTH
+$$
+
+Reemplazando con los datos del hito 1:
+- `UART1_FIFO_DEPTH` = 16 bytes
+- `K` (bytes que pueden llegar despues de bajar RTS) = 1 (byte en curso, porque RTS se consulta al inicio de cada byte) + 2 (skid) = 3 bytes
+- **Bytes que llegan entre 2 decisiones:** mientras `procesar_lento()` corre, el firmware no llama a `flow_control()` y pueden entrar 3 bytes nuevos en ese intervalo
+
+> El *skid* es la "inercia" al frenar, osea los bytes extra que el transmisor igual alcanza a mandar despues de que se bajo RTS (por latencia, buffers/pipeline, etc.)
+
+De esta forma:
+
+$$
+L + 3 + 3 ≤ 16 \quad \Rightarrow \quad \boxed{L ≤ 10}
+$$
+
+- Si se baja RTS cuando `level` llega a 10, en el peor caso se suman los 3 bytes que pueden entrar mientras se procesa y los 3 de skid, llegando al limite exacto de 16 sin perder bytes.
+  - Si se bajara en 14, con el byte en curso y el skid se llega a 16 y habria un OVERRUN.
+
+Ahora, si se pusiera el mismo umbral de bajada para la subida, por ejemplo bajar si `level >= 10` y subir si `level < 10`:
+
+1. FIFO llega a `10` $\rightarrow$ baja RTS
+2. Se saca 1 byte $\rightarrow$ FIFO baja a 9 $\rightarrow$ Se sube RTS
+3. En cuanto el transmisor ve `rts_n` vuelve a transmitir, incluyendo el skid
+4. RTS termina oscilando casi en cada byte, manteniendo el FIFO pegado al limite todo el tiempo y siendo sumamente ineficiente por las conmutaciones de RTS
+
+Para evitar esto, nos aseguramos que umbral de salida << umbral de bajada, por ejemplo si la baja es en `level >= 10` que la subida sea en `level <= 4`, para que al bajar RTS el consumidor pueda drenar varias posiciones del FIFO antes de volver a habilitar el host.
+
+### Test y Problema encontrado
+
+Una vez completada la funcion, corri el test correspondiente:
+
+```console
+docker run --rm -it \
+  --user "$(id -u):$(id -g)" \
+  -e NOWAVE=1 \
+  -v "$(pwd)":/work -w /work \
+  ghcr.io/iledesma08/fw-env:latest \
+  make test_flow_control
+```
+
+El resultado fue `[FAIL] el DUT nunca levanto RTS (esta listo para recibir?)` con `total clocks: 200483`. El problema es que a los 200438 clocks el bootloader todavia calcula `str_crc8()` sobre la imagen del firmware y esta imprimiendo por UART0, osea main ni siquiera tuvo chances de ejecutarse aun para cuando el transmisor se "rindió" esperando el RTS por el timeout. Si se cambia el `timeout 200000` en `test_flow_control.txt` a, por ejemplo, `timeout 600000` el test si pasa con `[ OK ] test_flow_control          PASS     clocks=2347694`.
