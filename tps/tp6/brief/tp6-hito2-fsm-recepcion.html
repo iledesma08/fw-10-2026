@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TP6 Hito 2 · FSM de recepción UART1</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">State Machine · TP6 Hito 2 · Protocolo UART1</p>
+    <h1>FSM de recepción, sincronización y descarte de tramas</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 960 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="tp6-hito2-fsm-recepcion-title tp6-hito2-fsm-recepcion-desc">
+        <title id="tp6-hito2-fsm-recepcion-title">FSM de recepción UART1 (TP6 Hito 2)</title>
+        <desc id="tp6-hito2-fsm-recepcion-desc">Máquina de estados del receptor de tramas sobre UART1 que sincroniza el encabezado A5 5A, lee longitud, cuerpo y cola, gestiona ruido, longitud inválida, silencio y re-sincronización por nuevo encabezado.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <!-- Clean paper background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- Zone: trama a medias (painted before arrows and nodes) -->
+        <rect x="480" y="168" width="412" height="264" rx="8" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.28)" stroke-width="1" stroke-dasharray="5,4"/>
+        <text x="496" y="184" fill="#5a6580" font-size="7" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.16em">TRAMA A MEDIAS · MEDIR SILENCIO</text>
+
+        <!-- ==================== ARROWS (drawn before nodes) ==================== -->
+
+        <!-- 1. Start dot -> WAIT_HDR_0 -->
+        <line x1="64" y1="232" x2="104" y2="232" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- 2. WAIT_HDR_0 -> WAIT_HDR_1 (0xA5) -->
+        <line x1="232" y1="232" x2="296" y2="232" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="244" y="210" width="40" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="264" y="219" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">0xA5</text>
+
+        <!-- 3. WAIT_HDR_1 -> WAIT_HDR_0 (otro byte != 0x5A, != 0xA5) -->
+        <path d="M 360,264 L 360,296 A 8,8 0 0,1 352,304 L 196,304 A 8,8 0 0,1 188,296 L 188,264" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="240" y="284" width="68" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="274" y="293" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">OTRO / DESC</text>
+
+        <!-- 4. WAIT_HDR_1 self-loop (0xA5) -->
+        <path d="M 336,200 L 336,164 A 8,8 0 0,1 344,156 L 376,156 A 8,8 0 0,1 384,164 L 384,200" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="340" y="136" width="40" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="360" y="145" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">0xA5</text>
+
+        <!-- 5. WAIT_HDR_1 -> READ_LEN (0x5A) -->
+        <line x1="424" y1="232" x2="504" y2="232" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="444" y="210" width="40" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="464" y="219" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">0x5A</text>
+
+        <!-- 6. READ_LEN -> READ_BODY (2 <= LEN <= 1032) -->
+        <line x1="632" y1="232" x2="720" y2="232" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="646" y="210" width="60" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="676" y="219" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">LEN VÁLIDA</text>
+
+        <!-- 7. READ_LEN -> WAIT_HDR_0 (LEN fuera de rango -> ERROR_LENGTH op=0) -->
+        <path d="M 568,200 L 568,120 A 8,8 0 0,0 560,112 L 176,112 A 8,8 0 0,0 168,120 L 168,200" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="316" y="92" width="104" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="368" y="101" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">LEN BAD → 0x80</text>
+
+        <!-- 8. READ_BODY -> READ_FOOTER (LEN bytes leidos) -->
+        <line x1="792" y1="264" x2="792" y2="344" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="802" y="298" width="64" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="834" y="307" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">LEN B OK</text>
+
+        <!-- 9. READ_FOOTER -> PROCESS (headline path, accent) -->
+        <line x1="720" y1="376" x2="456" y2="376" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <rect x="556" y="356" width="64" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="588" y="365" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">2B FOOTER</text>
+
+        <!-- 10. PROCESS -> WAIT_HDR_0 (respuesta enviada, RTS=1) -->
+        <path d="M 264,376 L 156,376 A 8,8 0 0,1 148,368 L 148,264" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="64" y="324" width="74" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="101" y="333" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">TX + RTS=1</text>
+
+        <!-- ==================== NODES ==================== -->
+
+        <!-- Start dot -->
+        <circle cx="56" cy="232" r="8" fill="#2d3142"/>
+
+        <!-- State 1: WAIT_HDR_0 -->
+        <rect x="104" y="200" width="128" height="64" rx="8" fill="#f5f5f5"/>
+        <rect x="104" y="200" width="128" height="64" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="168" y="228" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">WAIT_HDR_0</text>
+        <text x="168" y="246" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">buscar 0xA5</text>
+
+        <!-- State 2: WAIT_HDR_1 -->
+        <rect x="296" y="200" width="128" height="64" rx="8" fill="#f5f5f5"/>
+        <rect x="296" y="200" width="128" height="64" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="360" y="228" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">WAIT_HDR_1</text>
+        <text x="360" y="246" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">esperar 0x5A</text>
+
+        <!-- State 3: READ_LEN -->
+        <rect x="504" y="200" width="128" height="64" rx="8" fill="#f5f5f5"/>
+        <rect x="504" y="200" width="128" height="64" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="568" y="228" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">READ_LEN</text>
+        <text x="568" y="246" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">2B LE (2..1032)</text>
+
+        <!-- State 4: READ_BODY -->
+        <rect x="720" y="200" width="144" height="64" rx="8" fill="#f5f5f5"/>
+        <rect x="720" y="200" width="144" height="64" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="792" y="228" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">READ_BODY</text>
+        <text x="792" y="246" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">OP + PAYLOAD + CRC</text>
+
+        <!-- State 5: READ_FOOTER -->
+        <rect x="720" y="344" width="144" height="64" rx="8" fill="#f5f5f5"/>
+        <rect x="720" y="344" width="144" height="64" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="792" y="372" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">READ_FOOTER</text>
+        <text x="792" y="390" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">2B (0xC3 0x3C)</text>
+
+        <!-- State 6: PROCESS (focal coral) -->
+        <rect x="264" y="344" width="192" height="64" rx="8" fill="#f5f5f5"/>
+        <rect x="264" y="344" width="192" height="64" rx="8" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
+        <text x="360" y="372" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Procesar y responder</text>
+        <text x="360" y="390" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">RTS=0 → validar → cmd → TX</text>
+
+        <!-- ==================== ANNOTATION CALLOUTS (max 2) ==================== -->
+        <text x="480" y="456" fill="#4f5d75" font-size="13" font-style="italic" font-family="'Instrument Serif', 'Noto Serif', serif">* Silencio &gt; SILENCE_CLOCKS en trama a medias → descartar sin responder.</text>
+        <text x="480" y="476" fill="#4f5d75" font-size="13" font-style="italic" font-family="'Instrument Serif', 'Noto Serif', serif">* Secuencia A5 5A en trama a medias → ERROR_LENGTH (OP o 0) y pasar a READ_LEN.</text>
+
+        <!-- ==================== LEGEND ==================== -->
+        <line x1="40" y1="504" x2="920" y2="504" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <text x="40" y="528" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">LEYENDA</text>
+
+        <circle cx="128" cy="524" r="6" fill="#2d3142"/>
+        <text x="142" y="528" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Inicio</text>
+
+        <rect x="208" y="516" width="24" height="16" rx="4" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="240" y="528" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Estado FSM</text>
+
+        <rect x="336" y="516" width="24" height="16" rx="4" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
+        <text x="368" y="528" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Estado crítico</text>
+
+        <line x1="484" y1="524" x2="520" y2="524" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <text x="530" y="528" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Camino feliz</text>
+
+        <line x1="636" y1="524" x2="672" y2="524" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <text x="682" y="528" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Descarte / error</text>
+
+        <rect x="804" y="516" width="24" height="16" rx="4" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.28)" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="836" y="528" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Timeout activo</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

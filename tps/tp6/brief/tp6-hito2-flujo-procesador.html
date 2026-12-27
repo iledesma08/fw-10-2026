@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TP6 Hito 2 · Flujo de validación y RTS</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Flowchart · TP6 Hito 2 · Procesador de Comandos</p>
+    <h1>Flujo de validación, control de flujo RTS y ejecución</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 960 724" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="tp6-hito2-flujo-procesador-title tp6-hito2-flujo-procesador-desc">
+        <title id="tp6-hito2-flujo-procesador-title">Flujo de validación y ejecución (TP6 Hito 2)</title>
+        <desc id="tp6-hito2-flujo-procesador-desc">Diagrama de flujo del procesador de comandos desde que recibe una trama completa hasta enviar la respuesta y reactivar RTS, mostrando el orden de verificaciones de CRC, footer, opcode, tamaño y seguridad de bus.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <!-- Clean paper background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- ==================== ARROWS (drawn before nodes) ==================== -->
+
+        <!-- 1. IDLE / RX -> Frenar host -->
+        <line x1="288" y1="84" x2="288" y2="116" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- 2. Frenar host -> ¿CRC válido? -->
+        <line x1="288" y1="160" x2="288" y2="204" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- 3. ¿CRC válido? -> ¿FOOTER C3 3C? (SI) -->
+        <line x1="288" y1="268" x2="288" y2="304" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="298" y="280" width="24" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="310" y="289" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SÍ</text>
+
+        <!-- 4. ¿FOOTER C3 3C? -> ¿Opcode y len? (SI) -->
+        <line x1="288" y1="368" x2="288" y2="404" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="298" y="380" width="24" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="310" y="389" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SÍ</text>
+
+        <!-- 5. ¿Opcode y len? -> ¿Params y bus? (SI) -->
+        <line x1="288" y1="468" x2="288" y2="504" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="298" y="480" width="24" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="310" y="489" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SÍ</text>
+
+        <!-- 6. ¿Params y bus? -> Ejecutar driver (SI, accent) -->
+        <line x1="288" y1="568" x2="288" y2="604" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <rect x="298" y="580" width="24" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="310" y="589" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SÍ</text>
+
+        <!-- 7. ¿CRC válido? -> Enviar respuesta (NO: ERR 01) -->
+        <path d="M 380,236 L 564,236 A 8,8 0 0,1 572,244 L 572,276 A 8,8 0 0,0 580,284 L 644,284" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="432" y="216" width="80" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="472" y="225" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NO · ERR 01</text>
+
+        <!-- 8. ¿FOOTER C3 3C? -> Enviar respuesta (NO: ERR 02) -->
+        <path d="M 380,336 L 548,336 A 8,8 0 0,0 556,328 L 556,328 A 8,8 0 0,1 564,320 L 644,320" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="432" y="316" width="80" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="472" y="325" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NO · ERR 02</text>
+
+        <!-- 9. ¿Opcode y len? -> Enviar respuesta (NO: ERR 03/02) -->
+        <path d="M 380,436 L 564,436 A 8,8 0 0,0 572,428 L 572,364 A 8,8 0 0,1 580,356 L 644,356" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="424" y="416" width="96" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="472" y="425" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NO · ERR 03/02</text>
+
+        <!-- 10. ¿Params y bus? -> Enviar respuesta (NO: ERR 04) -->
+        <path d="M 380,536 L 588,536 A 8,8 0 0,0 596,528 L 596,400 A 8,8 0 0,1 604,392 L 644,392" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="432" y="516" width="80" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="472" y="525" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NO · ERR 04</text>
+
+        <!-- 11. Ejecutar driver -> Enviar respuesta (OK + DATOS, accent) -->
+        <path d="M 380,628 L 736,628 A 8,8 0 0,0 744,620 L 744,408" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <rect x="524" y="608" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="562" y="617" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">OK + DATOS</text>
+
+        <!-- 12. Enviar respuesta -> IDLE / RX (TX DONE, RTS=1) -->
+        <path d="M 744,264 L 744,72 A 8,8 0 0,0 736,64 L 380,64" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="504" y="44" width="112" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="560" y="53" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">TX DONE · RTS=1</text>
+
+        <!-- ==================== NODES ==================== -->
+
+        <!-- 1. Oval: IDLE / RX -->
+        <rect x="196" y="44" width="184" height="40" rx="20" fill="#f5f5f5"/>
+        <rect x="196" y="44" width="184" height="40" rx="20" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <text x="288" y="68" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Trama completa (FSM)</text>
+
+        <!-- 2. Rect: Frenar host (RTS=0) -->
+        <rect x="196" y="116" width="184" height="44" rx="6" fill="#f5f5f5"/>
+        <rect x="196" y="116" width="184" height="44" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="288" y="135" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Frenar host (RTS=0)</text>
+        <text x="288" y="150" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">uart1_set_rts(0) + margen</text>
+
+        <!-- 3. Diamond: ¿CRC válido? -->
+        <polygon points="288,204 380,236 288,268 196,236" fill="#f5f5f5"/>
+        <polygon points="288,204 380,236 288,268 196,236" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="288" y="233" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">¿CRC válido?</text>
+        <text x="288" y="247" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">str_crc8(OP+PAY)</text>
+
+        <!-- 4. Diamond: ¿FOOTER C3 3C? -->
+        <polygon points="288,304 380,336 288,368 196,336" fill="#f5f5f5"/>
+        <polygon points="288,304 380,336 288,368 196,336" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="288" y="333" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">¿FOOTER OK?</text>
+        <text x="288" y="347" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">0xC3 0x3C</text>
+
+        <!-- 5. Diamond: ¿Opcode y len? -->
+        <polygon points="288,404 380,436 288,468 196,436" fill="#f5f5f5"/>
+        <polygon points="288,404 380,436 288,468 196,436" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="288" y="433" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">¿OP y tamaño?</text>
+        <text x="288" y="447" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">0x01..0x05 + len</text>
+
+        <!-- 6. Diamond (CORAL focal): ¿Params y bus OK? -->
+        <polygon points="288,504 380,536 288,568 196,536" fill="#f5f5f5"/>
+        <polygon points="288,504 380,536 288,568 196,536" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
+        <text x="288" y="533" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">¿Bus seguro?</text>
+        <text x="288" y="547" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">%4 · región · !RESET</text>
+
+        <!-- 7. Rect: Ejecutar driver -->
+        <rect x="196" y="604" width="184" height="48" rx="6" fill="#f5f5f5"/>
+        <rect x="196" y="604" width="184" height="48" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="288" y="625" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Ejecutar driver</text>
+        <text x="288" y="640" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ADC · DMA · MEM · LED</text>
+
+        <!-- 8. Rect: Enviar respuesta -->
+        <rect x="644" y="264" width="200" height="144" rx="6" fill="#f5f5f5"/>
+        <rect x="644" y="264" width="200" height="144" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="744" y="324" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Enviar respuesta</text>
+        <text x="744" y="342" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">OP|0x80 + STATUS + CRC</text>
+        <text x="744" y="358" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">uart1_write()</text>
+
+        <!-- ==================== ANNOTATION CALLOUTS (max 2) ==================== -->
+        <text x="644" y="456" fill="#4f5d75" font-size="13" font-style="italic" font-family="'Instrument Serif', 'Noto Serif', serif">* Si fallan CRC y FOOTER a la vez,</text>
+        <text x="644" y="472" fill="#4f5d75" font-size="13" font-style="italic" font-family="'Instrument Serif', 'Noto Serif', serif">  responde ERROR_CRC (0x01).</text>
+        <text x="644" y="500" fill="#4f5d75" font-size="13" font-style="italic" font-family="'Instrument Serif', 'Noto Serif', serif">* Si se omite el chequeo de bus,</text>
+        <text x="644" y="516" fill="#4f5d75" font-size="13" font-style="italic" font-family="'Instrument Serif', 'Noto Serif', serif">  el PicoRV32 se cuelga para siempre.</text>
+
+        <!-- ==================== LEGEND ==================== -->
+        <line x1="40" y1="676" x2="920" y2="676" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <text x="40" y="700" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">LEYENDA</text>
+
+        <rect x="128" y="688" width="24" height="16" rx="8" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <text x="160" y="700" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Entrada / fin</text>
+
+        <rect x="260" y="688" width="24" height="16" rx="4" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="292" y="700" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Acción / chequeo</text>
+
+        <polygon points="416,688 430,696 416,704 402,696" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
+        <text x="440" y="700" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Decisión crítica</text>
+
+        <line x1="564" y1="696" x2="600" y2="696" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <text x="610" y="700" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Ejecución OK</text>
+
+        <line x1="712" y1="696" x2="748" y2="696" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <text x="758" y="700" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Rama de error</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
