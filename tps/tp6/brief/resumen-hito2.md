@@ -7,7 +7,7 @@
 
 ---
 
-## 1. Los 4 diagramas que sirven para entender lo solicitado
+## 1. Diagramas
 
 | # | Archivo | Qué responde |
 |---|---|---|
@@ -110,7 +110,7 @@ Checklist para `MEM_READ`, `MEM_WRITE`, `DMA`:
 - [ ] **No reutilizar `dma_range_valid()` de `dma.c` tal cual** (deja pasar cruces de región)
 - [ ] En **`MEM_WRITE`**: el rango **no toca `(uint32_t)&REG_MCU_RESET` (`0x40014`)**
 
-### D. Diseño (peso fuerte en la evaluación)
+### D. Diseño
 La consigna (§5) evalúa **qué patrón de diseño de la teoría se aplicó y por qué** (problema concreto, alternativas descartadas y costo). Combinaciones que se me ocurren para este TP:
 - **FSM** para la sincronización/recepción byte a byte (en vez de flags sueltos).
 - **Tabla de despacho con punteros a función (Callback / Command table)** para mapear `OPCODE → handler` (permite que agregar un comando nuevo no toca el parser).

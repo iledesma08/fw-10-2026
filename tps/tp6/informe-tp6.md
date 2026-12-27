@@ -94,3 +94,7 @@ docker run --rm -it \
 ```
 
 El resultado fue `[FAIL] el DUT nunca levanto RTS (esta listo para recibir?)` con `total clocks: 200483`. El problema es que a los 200438 clocks el bootloader todavia calcula `str_crc8()` sobre la imagen del firmware y esta imprimiendo por UART0, osea main ni siquiera tuvo chances de ejecutarse aun para cuando el transmisor se "rindió" esperando el RTS por el timeout. Si se cambia el `timeout 200000` en `test_flow_control.txt` a, por ejemplo, `timeout 600000` el test si pasa con `[ OK ] test_flow_control          PASS     clocks=2347694`.
+
+## Hito 2: Procesador de Comandos
+
+Para poder encarar este hito mejor, lo primero que hice fue pedirle a la IA que me armara diagramas de flujo y de secuencia para poder visualizar y entender mejor lo que se me pedía, como para tener una idea. Los vi, los comparé con la consigna y fui armando un [resumen](brief/resumen-hito2.md) de todo lo requerido.
