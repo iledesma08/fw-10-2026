@@ -9,3 +9,6 @@ SRC += drivers/src/dma.c
 SRC += drivers/src/led.c
 SRC += drivers/src/uart.c
 SRC += drivers/src/uart1.c
+SRC += lib/src/strutils.c
+SRC += app/frame_parser.c
+SRC += app/cmd_handler.c
