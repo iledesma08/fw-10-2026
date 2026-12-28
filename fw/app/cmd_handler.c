@@ -1,6 +1,7 @@
 #include "cmd_handler.h"
 #include "adc.h"
 #include "cmd_protocol_defs.h"
+#include "config.h"
 #include "dma.h"
 #include "frame_parser.h"
 #include "includes.h"
@@ -8,28 +9,23 @@
 #include "strutils.h"
 #include <stddef.h>
 
-/* Bytes del arreglo / tamano de un elemento */
-#define CMD_TABLE_LEN (sizeof(cmd_table) / sizeof(cmd_table[0]))
-
-typedef uint8_t (*cmd_handler_t)(const uint8_t *payload, uint16_t payload_len,
-                                 uint8_t *resp_data, uint16_t *resp_len);
-
-typedef struct {
-  uint8_t opcode;
-  cmd_handler_t handler;
-} cmd_entry_t;
-
 /* ==================== Helpers little-endian ==================== */
 
+/* Leer elemento de 16 bits (concatenar 2 bytes contiguos a partir de la
+ * direccion del puntero) */
 static uint16_t read_u16_le(const uint8_t *p) {
   return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
 }
 
+/* Leer elemento de 32 bits (concatenar 4 bytes contiguos a partir de la
+ * direccion del puntero) */
 static uint32_t read_u32_le(const uint8_t *p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
          ((uint32_t)p[3] << 24);
 }
 
+/* Escribir elemento de 32 bits (se divide lo que se quiere escribir en 4
+ * partes y se recorre la direccion usando un puntero) */
 static void write_u32_le(uint8_t *p, uint32_t v) {
   p[0] = (uint8_t)(v & 0xFFu);
   p[1] = (uint8_t)((v >> 8) & 0xFFu);
@@ -41,12 +37,18 @@ static void write_u32_le(uint8_t *p, uint32_t v) {
 
 static int in_region(uint32_t addr, uint32_t n_words, uint32_t start,
                      uint32_t size) {
-  if (n_words == 0 || (addr & 3u) != 0) {
+  /* Rechazar accesos vacios y asegurar alineamiento */
+  if (n_words == 0 ||
+      (addr & 3u) != 0) { // Un múltiplo de 4 siempre termina en 00
     return 0;
   }
+  /* Chequear que la direccion inicial este dentro de [start, start + size] */
   if (addr < start || addr >= start + size) {
     return 0;
   }
+  /* 1. Cuantos bytes hay desde addr hasta el fin de la region
+   * 2. Dividir por 4 para obtener cuantas palabras de 32 bits entran
+   * 3. Devolver 1 si entran en la region, 0 si cruzan a otra */
   return n_words <= (((start + size) - addr) >> 2);
 }
 
@@ -56,18 +58,58 @@ static int addr_range_valid(uint32_t addr, uint32_t n_words) {
          in_region(addr, n_words, ADDR_START_REG_FILE, ADDR_SIZE_REG_FILE);
 }
 
-/* Llamar solo DESPUES de confirmar addr_range_valid(addr, n_words) */
+/* Llamar solo DESPUES de addr_range_valid que garantiza que n_words >= 1, que
+ * addr es multiplo de 4 y que la suma no hace overflow */
 static int range_hits_reset(uint32_t addr, uint32_t n_words) {
   uint32_t rst = (uint32_t)(uintptr_t)&REG_MCU_RESET;
+  /* Direccion de la ultima palabra a escribir (idx de la ultima palabra
+   * multiplicado por 4, del tamano de cada palabra en bytes) */
   uint32_t last = addr + ((n_words - 1u) << 2);
+  /* Si alguna palabra pisa REG_MCU_RESET, devolver 1 (rechazar) */
   return (rst >= addr && rst <= last);
 }
 
 /* ==================== Handlers de comandos ==================== */
 
+typedef uint8_t (*cmd_handler_t)(const uint8_t *payload, uint16_t payload_len,
+                                 uint8_t *resp_data, uint16_t *resp_len);
+
 static uint8_t cmd_adc(const uint8_t *payload, uint16_t payload_len,
                        uint8_t *resp_data, uint16_t *resp_len) {
-  return STATUS_ERROR_UNKNOWN_OPCODE;
+  if (payload_len != 7) {
+    return STATUS_ERROR_LENGTH;
+  }
+
+  uint32_t clk_div = read_u32_le(&payload[0]);
+  uint8_t mode = payload[4];
+  uint16_t num_samples = read_u16_le(&payload[5]);
+
+  if (num_samples < 1 || num_samples > REG_ARRAY_ADC_BUFF_SIZE) {
+    return STATUS_ERROR_INVALID_PARAM;
+  }
+  if ((mode & 1u) != 0) {
+    return STATUS_ERROR_INVALID_PARAM; // TODO: solo single-shot
+  }
+  if (clk_div == 0) {
+    return STATUS_ERROR_INVALID_PARAM;
+  }
+
+  static uint32_t
+      samples[REG_ARRAY_ADC_BUFF_SIZE]; /* static -> .bss, no carga el stack */
+
+  adc_init(clk_div);
+  int samples_done = adc_read(samples, num_samples);
+  if (samples_done != (int)num_samples) {
+    return STATUS_ERROR_HW;
+  }
+
+  for (uint16_t i = 0; i < num_samples; i++) {
+    /* Cada sample es una palabra de 32 bits*/
+    write_u32_le(&resp_data[i * 4u], samples[i]);
+  }
+
+  *resp_len = (uint16_t)(num_samples * 4u);
+  return STATUS_OK;
 }
 
 static uint8_t cmd_dma(const uint8_t *payload, uint16_t payload_len,
@@ -115,6 +157,14 @@ static uint8_t cmd_led(const uint8_t *payload, uint16_t payload_len,
 
 /* ==================== Tabla y despacho ==================== */
 
+/* Bytes del arreglo / tamano de un elemento = cantidad de elementos */
+#define CMD_TABLE_LEN (sizeof(cmd_table) / sizeof(cmd_table[0]))
+
+typedef struct {
+  uint8_t opcode;
+  cmd_handler_t handler;
+} cmd_entry_t;
+
 static const cmd_entry_t cmd_table[] = {
     {OP_ADC, cmd_adc},           {OP_DMA, cmd_dma},
     {OP_MEM_READ, cmd_mem_read}, {OP_MEM_WRITE, cmd_mem_write},
@@ -142,8 +192,7 @@ void cmd_process_frame(const uint8_t *body, uint16_t len,
   }
 
   if (footer[0] != PKT_FOOTER_0 || footer[1] != PKT_FOOTER_1) {
-    send_status_only(op, STATUS_ERROR_LENGTH); /* op = 0 solamente cuando falla
-                                                  LENGTH antes de leer OPCODE */
+    send_status_only(op, STATUS_ERROR_LENGTH);
     return;
   }
 
