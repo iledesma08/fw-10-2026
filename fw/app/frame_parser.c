@@ -16,8 +16,7 @@ void parser_reset(parser_ctx_t *ctx, parser_state_t next_state) {
 
 void send_response(uint8_t op, uint8_t status, const uint8_t *data,
                    uint16_t data_len) {
-  static uint8_t
-      body[2 + 1024]; /* static -> .bss, no carga el stack y empieza en 0 */
+  static uint8_t body[2 + 1024]; /* static -> .bss, no carga el stack */
   uint16_t body_len = 2 + data_len;
   uint16_t pkt_len = body_len + 1; /* incluye el byte de CRC */
 
