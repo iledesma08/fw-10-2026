@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TP6 Hito 2 · Constructor y decodificador de tramas UART1</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --paper: #f5f5f5;
+      --card: #ffffff;
+      --ink: #2d3142;
+      --muted: #4f5d75;
+      --soft: #66728a;
+      --rule: rgba(45,49,66,0.14);
+      --accent: #bf4520;
+      --accent-bg: rgba(191,69,32,0.09);
+      --hdr-bg: #e7ecf6;   --hdr-fg: #26488a;
+      --len-bg: #f4ecdc;   --len-fg: #7a5415;
+      --op-bg:  #fae8e2;   --op-fg:  #a03718;
+      --pay-bg: #e6f2ea;   --pay-fg: #1f6239;
+      --st-bg:  #efe7f6;   --st-fg:  #5b3286;
+      --crc-bg: #fbe6ea;   --crc-fg: #8c2339;
+      --ftr-bg: #e6eaee;   --ftr-fg: #3a4659;
+      --sans: 'Geist', system-ui, -apple-system, sans-serif;
+      --serif: 'Instrument Serif', Georgia, serif;
+      --mono: 'Geist Mono', ui-monospace, Menlo, monospace;
+    }
+    body {
+      font-family: var(--sans);
+      background: var(--paper);
+      color: var(--ink);
+      line-height: 1.45;
+      padding: 2rem 1.25rem 3.5rem;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; }
+    .eyebrow {
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      font-weight: 500;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 0.35rem;
+    }
+    h1 {
+      font-family: var(--serif);
+      font-weight: 400;
+      font-size: clamp(1.7rem, 2.5vw + 0.8rem, 2.25rem);
+      letter-spacing: -0.02em;
+      margin-bottom: 0.35rem;
+    }
+    .lead {
+      color: var(--muted);
+      font-size: 0.92rem;
+      margin-bottom: 1.5rem;
+    }
+    .tabs {
+      display: inline-flex;
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      background: var(--card);
+      padding: 3px;
+      margin-bottom: 1.25rem;
+    }
+    .tab {
+      font: 500 0.85rem var(--sans);
+      color: var(--muted);
+      background: transparent;
+      border: none;
+      border-radius: 4px;
+      padding: 0.45rem 1rem;
+      cursor: pointer;
+    }
+    .tab.active { background: var(--ink); color: #fff; }
+    .grid {
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 1rem;
+      align-items: start;
+    }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      padding: 1.1rem 1.2rem;
+      margin-bottom: 1rem;
+    }
+    .card h2 {
+      font-size: 0.72rem;
+      font-family: var(--mono);
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: var(--muted);
+      margin-bottom: 0.85rem;
+      font-weight: 600;
+    }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.65rem; margin-bottom: 0.65rem; }
+    .field { margin-bottom: 0.65rem; }
+    .field label {
+      display: block;
+      font-size: 0.76rem;
+      color: var(--muted);
+      font-weight: 500;
+      margin-bottom: 0.25rem;
+    }
+    input[type="text"], input[type="number"], select, textarea {
+      width: 100%;
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      color: var(--ink);
+      background: #fafafa;
+      border: 1px solid var(--rule);
+      border-radius: 4px;
+      padding: 0.45rem 0.55rem;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: 2px solid var(--accent);
+      outline-offset: -1px;
+      background: #fff;
+    }
+    textarea { resize: vertical; min-height: 76px; }
+    .checks { display: flex; flex-wrap: wrap; gap: 0.65rem 1rem; margin-top: 0.4rem; }
+    .checks label {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.8rem;
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .hint { font-size: 0.74rem; color: var(--soft); margin-top: 0.2rem; }
+    .seg-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-bottom: 0.9rem;
+    }
+    .seg {
+      border-radius: 5px;
+      padding: 0.4rem 0.55rem;
+      border: 1px solid rgba(0,0,0,0.08);
+      min-width: 68px;
+    }
+    .seg-tag {
+      font-family: var(--mono);
+      font-size: 0.62rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      opacity: 0.85;
+      margin-bottom: 0.2rem;
+      font-weight: 600;
+    }
+    .seg-bytes {
+      font-family: var(--mono);
+      font-size: 0.92rem;
+      font-weight: 600;
+      word-break: break-word;
+    }
+    .seg-note {
+      font-size: 0.7rem;
+      opacity: 0.85;
+      margin-top: 0.18rem;
+    }
+    .seg-hdr { background: var(--hdr-bg); color: var(--hdr-fg); }
+    .seg-len { background: var(--len-bg); color: var(--len-fg); }
+    .seg-op  { background: var(--op-bg);  color: var(--op-fg);  }
+    .seg-st  { background: var(--st-bg);  color: var(--st-fg);  }
+    .seg-pay { background: var(--pay-bg); color: var(--pay-fg); }
+    .seg-crc { background: var(--crc-bg); color: var(--crc-fg); }
+    .seg-ftr { background: var(--ftr-bg); color: var(--ftr-fg); }
+
+    .out-box {
+      font-family: var(--mono);
+      font-size: 0.84rem;
+      background: #1f2430;
+      color: #f3f4f6;
+      border-radius: 5px;
+      padding: 0.75rem 0.85rem;
+      word-break: break-all;
+      line-height: 1.5;
+      margin-bottom: 0.65rem;
+      white-space: pre-wrap;
+    }
+    .btns { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .btn {
+      font: 500 0.78rem var(--sans);
+      padding: 0.42rem 0.8rem;
+      border-radius: 4px;
+      border: 1px solid var(--rule);
+      background: #fff;
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .btn:hover { background: #f0f1f4; }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover { background: #a83c1b; }
+    .led-bits { display: flex; gap: 0.3rem; margin-top: 0.3rem; }
+    .led-bit {
+      width: 28px; height: 28px;
+      border-radius: 4px;
+      border: 1px solid var(--rule);
+      background: #fafafa;
+      font: 600 0.72rem var(--mono);
+      color: var(--soft);
+      cursor: pointer;
+    }
+    .led-bit.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    th, td {
+      text-align: left;
+      padding: 0.38rem 0.5rem;
+      border-bottom: 1px solid var(--rule);
+      vertical-align: top;
+    }
+    th {
+      font-family: var(--mono);
+      font-size: 0.66rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+    }
+    td.mono { font-family: var(--mono); font-size: 0.78rem; }
+    .badge {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      font-weight: 600;
+      padding: 0.12rem 0.42rem;
+      border-radius: 3px;
+    }
+    .ok { background: var(--pay-bg); color: var(--pay-fg); }
+    .err { background: var(--crc-bg); color: var(--crc-fg); }
+    .warn { background: var(--len-bg); color: var(--len-fg); }
+    .hidden { display: none; }
+    .mini-ref {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem 1.1rem;
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-top: 0.25rem;
+    }
+    .mini-ref code { font-family: var(--mono); color: var(--ink); font-size: 0.74rem; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <p class="eyebrow">TP6 · Hito 2 · Utilidad local (sin dependencias)</p>
+  <h1>Constructor y decodificador de tramas UART1</h1>
+  <p class="lead">Arma líneas <code>&gt;</code> y <code>&lt;</code> para <code>fw/tests/*.txt</code> con little-endian, <code>LENGTH</code> y <code>CRC-8</code> (poly <code>0x07</code>, init <code>0xFF</code>, idéntico a <code>str_crc8()</code>).</p>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="build">Armar trama</button>
+    <button class="tab" data-tab="decode">Decodificar hex</button>
+  </div>
+
+  <!-- ==================== BUILDER ==================== -->
+  <section id="tab-build">
+    <div class="grid">
+      <div>
+        <div class="card">
+          <h2>1. Parámetros</h2>
+          <div class="row">
+            <div class="field">
+              <label for="dir">Sentido</label>
+              <select id="dir">
+                <option value="req">Request (&gt; host → FW)</option>
+                <option value="resp">Response (&lt; FW → host)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="cmd">Comando (OPCODE)</label>
+              <select id="cmd">
+                <option value="1">0x01 · ADC</option>
+                <option value="2">0x02 · DMA</option>
+                <option value="3">0x03 · MEM_READ</option>
+                <option value="4">0x04 · MEM_WRITE</option>
+                <option value="5" selected>0x05 · LED</option>
+                <option value="custom">Otro (custom)</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="custom-op-wrap" class="field hidden">
+            <label for="custom-op">OPCODE hex (sin 0x80)</label>
+            <input id="custom-op" type="text" value="0x7F">
+          </div>
+
+          <div id="resp-status-wrap" class="field hidden">
+            <label for="resp-status">STATUS</label>
+            <select id="resp-status">
+              <option value="0">0x00 · OK</option>
+              <option value="1">0x01 · ERROR_CRC</option>
+              <option value="2">0x02 · ERROR_LENGTH</option>
+              <option value="3">0x03 · ERROR_UNKNOWN_OPCODE</option>
+              <option value="4">0x04 · ERROR_INVALID_PARAM</option>
+              <option value="5">0x05 · ERROR_HW</option>
+            </select>
+          </div>
+
+          <div id="payload-fields"></div>
+
+          <div id="err-opts" style="margin-top:0.8rem; padding-top:0.75rem; border-top:1px solid var(--rule);">
+            <div class="checks">
+              <label><input type="checkbox" id="bad-crc"> Bad CRC</label>
+              <label><input type="checkbox" id="bad-footer"> Bad Footer</label>
+            </div>
+            <div class="row" style="margin-top:0.55rem; margin-bottom:0;">
+              <div class="field" style="margin-bottom:0;">
+                <label for="len-delta">Desfase de LENGTH (<code>--len-delta</code>)</label>
+                <input id="len-delta" type="number" value="0" min="-100" max="2000">
+              </div>
+              <div class="field" style="margin-bottom:0;">
+                <label for="trim-payload">Recortar payload (quitar N B)</label>
+                <input id="trim-payload" type="number" value="0" min="0" max="1024">
+              </div>
+            </div>
+            <p class="hint"><code>Recortar payload</code> quita los últimos N bytes reales y recalcula <code>LENGTH</code> y <code>CRC</code> válidos (ej. ADC con <code>1</code> → 6 B, LED SET con <code>1</code> → sin <code>value</code>).</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Regla rápida de números</h2>
+          <table>
+            <thead><tr><th>Request</th><th>Response (| 0x80)</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">0x01 · ADC</td><td class="mono">0x81</td></tr>
+              <tr><td class="mono">0x02 · DMA</td><td class="mono">0x82</td></tr>
+              <tr><td class="mono">0x03 · MEM_READ</td><td class="mono">0x83</td></tr>
+              <tr><td class="mono">0x04 · MEM_WRITE</td><td class="mono">0x84</td></tr>
+              <tr><td class="mono">0x05 · LED</td><td class="mono">0x85</td></tr>
+            </tbody>
+          </table>
+          <p class="hint" style="margin-top:0.5rem;">
+            Ejemplo: <code>85 00</code> = respuesta de LED (<code>05 | 80</code>) con status <code>OK</code> (<code>00</code>).
+            <code>81 01</code> = respuesta de ADC (<code>01 | 80</code>) con <code>ERROR_CRC</code> (<code>01</code>).
+          </p>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <h2>2. Trama desglosada</h2>
+          <div id="segments" class="seg-row"></div>
+          <div class="mini-ref" id="frame-summary"></div>
+        </div>
+
+        <div class="card">
+          <h2>3. Línea lista para el .txt</h2>
+          <div id="out-line" class="out-box"></div>
+          <div class="btns">
+            <button class="btn btn-primary" id="btn-copy">Copiar línea</button>
+            <button class="btn" id="btn-add">Agregar al script</button>
+            <button class="btn" id="btn-add-comment">Agregar con comentario</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>4. Script .txt acumulado</h2>
+          <div id="script-out" class="out-box" style="min-height:110px;"></div>
+          <div class="btns">
+            <button class="btn btn-primary" id="btn-copy-script">Copiar script</button>
+            <button class="btn" id="btn-dl-script">Descargar .txt</button>
+            <button class="btn" id="btn-reset-script">Reiniciar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== DECODER ==================== -->
+  <section id="tab-decode" class="hidden">
+    <div class="card">
+      <h2>Pegar trama en hex (con o sin &gt; / &lt;)</h2>
+      <textarea id="decode-in" placeholder="Ej: > A5 5A 09 00 01 04 00 00 00 00 10 00 EA C3 3C">&gt; A5 5A 09 00 01 04 00 00 00 00 10 00 EA C3 3C</textarea>
+      <div class="btns" style="margin-top:0.55rem;">
+        <button class="btn" data-sample="> A5 5A 04 00 05 00 55 47 C3 3C">LED SET 0x55</button>
+        <button class="btn" data-sample="< A5 5A 03 00 85 00 20 C3 3C">LED OK</button>
+        <button class="btn" data-sample="< A5 5A 03 00 81 04 68 C3 3C">ADC ERR_INVALID</button>
+        <button class="btn" data-sample="> A5 5A 08 00 03 00 00 02 00 01 00 1B C3 3C">MEM_READ 1W</button>
+        <button class="btn" data-sample="> A5 5A 04 00 05 00 01 B6 C3 3C">Bad CRC</button>
+        <button class="btn" data-sample="> A5 5A 04 00 05 00 02 E5 C3 C3">Bad Footer</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Resultado</h2>
+      <div id="decode-checks" style="margin-bottom:0.8rem; display:flex; flex-wrap:wrap; gap:0.45rem;"></div>
+      <div id="decode-segments" class="seg-row"></div>
+      <table id="decode-table"></table>
+    </div>
+  </section>
+</div>
+
+<script>
+const CMD_NAMES = {
+  1: 'ADC',
+  2: 'DMA',
+  3: 'MEM_READ',
+  4: 'MEM_WRITE',
+  5: 'LED',
+};
+const STATUS_NAMES = {
+  0: 'OK',
+  1: 'ERROR_CRC',
+  2: 'ERROR_LENGTH',
+  3: 'ERROR_UNKNOWN_OPCODE',
+  4: 'ERROR_INVALID_PARAM',
+  5: 'ERROR_HW',
+};
+
+function crc8(bytes) {
+  let crc = 0xFF;
+  for (const b of bytes) {
+    crc ^= (b & 0xFF);
+    for (let i = 0; i < 8; i++) {
+      crc = (crc & 0x80) ? (((crc << 1) ^ 0x07) & 0xFF) : ((crc << 1) & 0xFF);
+    }
+  }
+  return crc;
+}
+
+const hx = (n, pad = 2) => (n >>> 0).toString(16).toUpperCase().padStart(pad, '0');
+const u16le = (v) => [v & 0xFF, (v >>> 8) & 0xFF];
+const u32le = (v) => [v & 0xFF, (v >>> 8) & 0xFF, (v >>> 16) & 0xFF, (v >>> 24) & 0xFF];
+const readU16 = (b, i) => b[i] | (b[i + 1] << 8);
+const readU32 = (b, i) => (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) >>> 0;
+
+function parseNum(str, fallback = 0) {
+  const s = (str || '').trim();
+  if (!s) return fallback;
+  const v = s.toLowerCase().startsWith('0x') ? parseInt(s, 16) : parseInt(s, 10);
+  return Number.isFinite(v) ? (v >>> 0) : fallback;
+}
+
+function parseWordList(str) {
+  const parts = (str || '').split(/[\s,;]+/).filter(Boolean);
+  return parts.map(p => parseNum(p, 0));
+}
+
+function parseByteList(str) {
+  const parts = (str || '').split(/[\s,;]+/).filter(Boolean);
+  return parts.map(p => {
+    const clean = p.toLowerCase().startsWith('0x') ? p.slice(2) : p;
+    const v = parseInt(clean, 16);
+    return Number.isFinite(v) ? (v & 0xFF) : 0;
+  });
+}
+
+// ---------- Dynamic payload fields ----------
+const state = {
+  adc_clk: '4', adc_mode: '0', adc_n: '16',
+  dma_src: '0x00030200', dma_dst: '0x00030400', dma_n: '8',
+  mr_addr: '0x00030000', mr_n: '1',
+  mw_addr: '0x00030000', mw_n: '1', mw_data: '0xDEADBEEF',
+  led_op: '0', led_val: 0x55,
+  custom_pay: '',
+  resp_wildcard: true, resp_n: '16', resp_led: '0x55', resp_raw: '',
+  scriptLines: [
+    'baud 32',
+    'gap 0',
+    'skid 2',
+    'timeout 2000000',
+    '',
+  ],
+};
+
+function el(id) { return document.getElementById(id); }
+
+function renderPayloadFields() {
+  const dir = el('dir').value;
+  const cmd = el('cmd').value;
+  const status = parseInt(el('resp-status').value, 10);
+
+  el('custom-op-wrap').classList.toggle('hidden', cmd !== 'custom');
+  el('resp-status-wrap').classList.toggle('hidden', dir !== 'resp');
+  el('err-opts').classList.toggle('hidden', dir === 'resp');
+
+  const box = el('payload-fields');
+  if (dir === 'resp') {
+    if (status !== 0) {
+      box.innerHTML = '<p class="hint">Con <code>STATUS != 0x00</code> la respuesta no lleva datos extra (<code>LENGTH = 3</code>).</p>';
+      return;
+    }
+    if (cmd === '1' || cmd === '3') {
+      const labelN = cmd === '1' ? 'num_samples (palabras 32b)' : 'length_words (palabras 32b)';
+      box.innerHTML = `
+        <div class="checks" style="margin-bottom:0.55rem;">
+          <label><input type="checkbox" id="f-resp-wc" ${state.resp_wildcard ? 'checked' : ''}> Usar <code>xx*N</code> y <code>crc</code> (recomendado para datos variables)</label>
+        </div>
+        <div class="field">
+          <label for="f-resp-n">${labelN}</label>
+          <input id="f-resp-n" type="number" min="1" max="256" value="${state.resp_n}">
+          <p class="hint">Son ${Math.max(1, parseInt(state.resp_n, 10) || 1) * 4} bytes de datos.</p>
+        </div>
+        ${state.resp_wildcard ? '' : `
+        <div class="field">
+          <label for="f-resp-raw">Datos hex (bytes)</label>
+          <textarea id="f-resp-raw">${state.resp_raw}</textarea>
+        </div>`}`;
+      el('f-resp-wc').onchange = e => { state.resp_wildcard = e.target.checked; renderPayloadFields(); updateBuild(); };
+      el('f-resp-n').oninput = e => { state.resp_n = e.target.value; updateBuild(); };
+      if (el('f-resp-raw')) el('f-resp-raw').oninput = e => { state.resp_raw = e.target.value; updateBuild(); };
+    } else if (cmd === '5') {
+      box.innerHTML = `
+        <div class="field">
+          <label for="f-resp-led">Si es respuesta a LED GET: valor hex (dejar vacío para LED SET)</label>
+          <input id="f-resp-led" type="text" value="${state.resp_led}" placeholder="vacío (SET) o 0x55 (GET)">
+        </div>`;
+      el('f-resp-led').oninput = e => { state.resp_led = e.target.value; updateBuild(); };
+    } else if (cmd === 'custom') {
+      box.innerHTML = `
+        <div class="field">
+          <label for="f-resp-raw">Datos hex extra (opcional)</label>
+          <input id="f-resp-raw" type="text" value="${state.resp_raw}">
+        </div>`;
+      el('f-resp-raw').oninput = e => { state.resp_raw = e.target.value; updateBuild(); };
+    } else {
+      box.innerHTML = '<p class="hint">Este comando con <code>OK</code> no devuelve datos extra.</p>';
+    }
+    return;
+  }
+
+  // Request fields
+  if (cmd === '1') {
+    box.innerHTML = `
+      <div class="row">
+        <div class="field">
+          <label for="f-adc-clk">clk_divider (dec/hex)</label>
+          <input id="f-adc-clk" type="text" value="${state.adc_clk}">
+        </div>
+        <div class="field">
+          <label for="f-adc-n">num_samples (1..256)</label>
+          <input id="f-adc-n" type="number" min="0" max="65535" value="${state.adc_n}">
+        </div>
+      </div>
+      <div class="field">
+        <label for="f-adc-mode">mode</label>
+        <select id="f-adc-mode">
+          <option value="0" ${state.adc_mode === '0' ? 'selected' : ''}>0x00 · Single-shot (obligatorio)</option>
+          <option value="1" ${state.adc_mode === '1' ? 'selected' : ''}>0x01 · Circular (bit 0 = 1)</option>
+        </select>
+      </div>`;
+    el('f-adc-clk').oninput = e => { state.adc_clk = e.target.value; updateBuild(); };
+    el('f-adc-n').oninput = e => { state.adc_n = e.target.value; updateBuild(); };
+    el('f-adc-mode').onchange = e => { state.adc_mode = e.target.value; updateBuild(); };
+  } else if (cmd === '2') {
+    box.innerHTML = `
+      <div class="field">
+        <label for="f-dma-src">src_addr (hex, múltiplo de 4)</label>
+        <input id="f-dma-src" type="text" value="${state.dma_src}">
+      </div>
+      <div class="field">
+        <label for="f-dma-dst">dst_addr (hex, múltiplo de 4)</label>
+        <input id="f-dma-dst" type="text" value="${state.dma_dst}">
+      </div>
+      <div class="field">
+        <label for="f-dma-n">size_words (palabras de 32 bits)</label>
+        <input id="f-dma-n" type="number" min="0" max="65535" value="${state.dma_n}">
+      </div>`;
+    el('f-dma-src').oninput = e => { state.dma_src = e.target.value; updateBuild(); };
+    el('f-dma-dst').oninput = e => { state.dma_dst = e.target.value; updateBuild(); };
+    el('f-dma-n').oninput = e => { state.dma_n = e.target.value; updateBuild(); };
+  } else if (cmd === '3') {
+    box.innerHTML = `
+      <div class="row">
+        <div class="field">
+          <label for="f-mr-addr">addr (hex, múltiplo de 4)</label>
+          <input id="f-mr-addr" type="text" value="${state.mr_addr}">
+        </div>
+        <div class="field">
+          <label for="f-mr-n">length_words (1..256)</label>
+          <input id="f-mr-n" type="number" min="0" max="65535" value="${state.mr_n}">
+        </div>
+      </div>`;
+    el('f-mr-addr').oninput = e => { state.mr_addr = e.target.value; updateBuild(); };
+    el('f-mr-n').oninput = e => { state.mr_n = e.target.value; updateBuild(); };
+  } else if (cmd === '4') {
+    box.innerHTML = `
+      <div class="row">
+        <div class="field">
+          <label for="f-mw-addr">addr (hex, múltiplo de 4)</label>
+          <input id="f-mw-addr" type="text" value="${state.mw_addr}">
+        </div>
+        <div class="field">
+          <label for="f-mw-n">length_words (1..256)</label>
+          <input id="f-mw-n" type="number" min="0" max="65535" value="${state.mw_n}">
+        </div>
+      </div>
+      <div class="field">
+        <label for="f-mw-data">Palabras 32-bit (separadas por espacio o coma; se convierten a LE)</label>
+        <textarea id="f-mw-data">${state.mw_data}</textarea>
+        <p class="hint">Ej: <code>0xDEADBEEF 0x11223344</code></p>
+      </div>`;
+    el('f-mw-addr').oninput = e => { state.mw_addr = e.target.value; updateBuild(); };
+    el('f-mw-n').oninput = e => { state.mw_n = e.target.value; updateBuild(); };
+    el('f-mw-data').oninput = e => { state.mw_data = e.target.value; updateBuild(); };
+  } else if (cmd === '5') {
+    const bits = [];
+    for (let i = 7; i >= 0; i--) {
+      const on = (state.led_val >> i) & 1;
+      bits.push(`<button type="button" class="led-bit ${on ? 'on' : ''}" data-bit="${i}">${i}</button>`);
+    }
+    box.innerHTML = `
+      <div class="field">
+        <label for="f-led-op">Operación LED</label>
+        <select id="f-led-op">
+          <option value="0" ${state.led_op === '0' ? 'selected' : ''}>0x00 · SET (lleva value)</option>
+          <option value="1" ${state.led_op === '1' ? 'selected' : ''}>0x01 · GET (sin value)</option>
+          <option value="7" ${state.led_op === '7' ? 'selected' : ''}>0x07 · Inválida (prueba error)</option>
+        </select>
+      </div>
+      ${state.led_op === '0' ? `
+      <div class="field">
+        <label for="f-led-val">value (0x00..0xFF)</label>
+        <input id="f-led-val" type="text" value="0x${hx(state.led_val)}">
+        <div class="led-bits">${bits.join('')}</div>
+      </div>` : ''}`;
+    el('f-led-op').onchange = e => { state.led_op = e.target.value; renderPayloadFields(); updateBuild(); };
+    if (el('f-led-val')) {
+      el('f-led-val').oninput = e => {
+        state.led_val = parseNum(e.target.value, 0) & 0xFF;
+        document.querySelectorAll('.led-bit').forEach(btn => {
+          const i = parseInt(btn.dataset.bit, 10);
+          btn.classList.toggle('on', Boolean((state.led_val >> i) & 1));
+        });
+        updateBuild();
+      };
+      document.querySelectorAll('.led-bit').forEach(btn => {
+        btn.onclick = () => {
+          const i = parseInt(btn.dataset.bit, 10);
+          state.led_val ^= (1 << i);
+          el('f-led-val').value = '0x' + hx(state.led_val);
+          btn.classList.toggle('on', Boolean((state.led_val >> i) & 1));
+          updateBuild();
+        };
+      });
+    }
+  } else {
+    box.innerHTML = `
+      <div class="field">
+        <label for="f-custom-pay">Payload hex (bytes, opcional)</label>
+        <input id="f-custom-pay" type="text" value="${state.custom_pay}" placeholder="Ej: 01 02 03">
+      </div>`;
+    el('f-custom-pay').oninput = e => { state.custom_pay = e.target.value; updateBuild(); };
+  }
+}
+
+let lastBuiltLine = '';
+let lastBuiltComment = '';
+
+function updateBuild() {
+  const dir = el('dir').value;
+  const cmdSel = el('cmd').value;
+  const baseOp = cmdSel === 'custom' ? (parseNum(el('custom-op').value, 0x7F) & 0xFF) : parseInt(cmdSel, 10);
+  const badCrc = el('bad-crc').checked;
+  const badFooter = el('bad-footer').checked;
+  const lenDelta = parseInt(el('len-delta').value, 10) || 0;
+  const trimPay = Math.max(0, parseInt(el('trim-payload').value, 10) || 0);
+
+  const segs = [];
+  const prefix = dir === 'req' ? '>' : '<';
+  let opByte = baseOp;
+  let useWildcard = false;
+  let wcCount = 0;
+  let body = [];
+
+  if (dir === 'req') {
+    body.push(opByte);
+    segs.push({ cls: 'seg-op', tag: 'OPCODE', bytes: hx(opByte), note: CMD_NAMES[opByte] || 'custom' });
+
+    if (cmdSel === '1') {
+      const clk = parseNum(state.adc_clk, 0);
+      const mode = parseInt(state.adc_mode, 10) & 0xFF;
+      const n = parseNum(state.adc_n, 0) & 0xFFFF;
+      const cB = u32le(clk), nB = u16le(n);
+      body.push(...cB, mode, ...nB);
+      segs.push({ cls: 'seg-pay', tag: 'clk_div (LE)', bytes: cB.map(x => hx(x)).join(' '), note: `${clk}` });
+      segs.push({ cls: 'seg-pay', tag: 'mode', bytes: hx(mode), note: mode & 1 ? 'circular' : 'single-shot' });
+      segs.push({ cls: 'seg-pay', tag: 'num_samples', bytes: nB.map(x => hx(x)).join(' '), note: `${n} muestras` });
+      lastBuiltComment = `ADC ${n} muestras, clk_div=${clk}, mode=0x${hx(mode)}`;
+    } else if (cmdSel === '2') {
+      const src = parseNum(state.dma_src, 0);
+      const dst = parseNum(state.dma_dst, 0);
+      const n = parseNum(state.dma_n, 0);
+      const sB = u32le(src), dB = u32le(dst), nB = u32le(n);
+      body.push(...sB, ...dB, ...nB);
+      segs.push({ cls: 'seg-pay', tag: 'src_addr', bytes: sB.map(x => hx(x)).join(' '), note: `0x${hx(src, 8)}` });
+      segs.push({ cls: 'seg-pay', tag: 'dst_addr', bytes: dB.map(x => hx(x)).join(' '), note: `0x${hx(dst, 8)}` });
+      segs.push({ cls: 'seg-pay', tag: 'size_words', bytes: nB.map(x => hx(x)).join(' '), note: `${n} W` });
+      lastBuiltComment = `DMA 0x${hx(src, 8)} -> 0x${hx(dst, 8)} (${n} palabras)`;
+    } else if (cmdSel === '3') {
+      const addr = parseNum(state.mr_addr, 0);
+      const n = parseNum(state.mr_n, 0) & 0xFFFF;
+      const aB = u32le(addr), nB = u16le(n);
+      body.push(...aB, ...nB);
+      segs.push({ cls: 'seg-pay', tag: 'addr', bytes: aB.map(x => hx(x)).join(' '), note: `0x${hx(addr, 8)}` });
+      segs.push({ cls: 'seg-pay', tag: 'length_words', bytes: nB.map(x => hx(x)).join(' '), note: `${n} W` });
+      lastBuiltComment = `MEM_READ 0x${hx(addr, 8)} (${n} palabras)`;
+    } else if (cmdSel === '4') {
+      const addr = parseNum(state.mw_addr, 0);
+      const n = parseNum(state.mw_n, 0) & 0xFFFF;
+      const words = parseWordList(state.mw_data);
+      const aB = u32le(addr), nB = u16le(n);
+      const dataBytes = [];
+      words.forEach(w => dataBytes.push(...u32le(w)));
+      body.push(...aB, ...nB, ...dataBytes);
+      segs.push({ cls: 'seg-pay', tag: 'addr', bytes: aB.map(x => hx(x)).join(' '), note: `0x${hx(addr, 8)}` });
+      segs.push({ cls: 'seg-pay', tag: 'length_words', bytes: nB.map(x => hx(x)).join(' '), note: `${n} W` });
+      if (dataBytes.length) {
+        segs.push({ cls: 'seg-pay', tag: 'data (LE)', bytes: dataBytes.slice(0, 16).map(x => hx(x)).join(' ') + (dataBytes.length > 16 ? ' ...' : ''), note: `${dataBytes.length} B (${words.length} W)` });
+      }
+      lastBuiltComment = `MEM_WRITE 0x${hx(addr, 8)} (${n} palabras)`;
+    } else if (cmdSel === '5') {
+      const lop = parseInt(state.led_op, 10) & 0xFF;
+      body.push(lop);
+      segs.push({ cls: 'seg-pay', tag: 'led_op', bytes: hx(lop), note: lop === 0 ? 'SET' : (lop === 1 ? 'GET' : 'inválida') });
+      if (lop === 0) {
+        body.push(state.led_val & 0xFF);
+        segs.push({ cls: 'seg-pay', tag: 'value', bytes: hx(state.led_val), note: '0b' + (state.led_val & 0xFF).toString(2).padStart(8, '0') });
+        lastBuiltComment = `LED SET 0x${hx(state.led_val)}`;
+      } else {
+        lastBuiltComment = lop === 1 ? 'LED GET' : `LED op invalida 0x${hx(lop)}`;
+      }
+    } else {
+      const pb = parseByteList(state.custom_pay);
+      body.push(...pb);
+      if (pb.length) segs.push({ cls: 'seg-pay', tag: 'payload', bytes: pb.map(x => hx(x)).join(' '), note: `${pb.length} B` });
+      lastBuiltComment = `custom OP 0x${hx(opByte)}`;
+    }
+    if (trimPay > 0 && body.length > 1) {
+      const removed = Math.min(trimPay, body.length - 1);
+      body = body.slice(0, body.length - removed);
+      const finalPayLen = body.length - 1;
+      segs.push({ cls: 'seg-len', tag: 'RECORTADO', bytes: `-${removed} B`, note: `payload real: ${finalPayLen} B` });
+      lastBuiltComment += ` (payload recortado -${removed} B -> ${finalPayLen} B)`;
+    }
+  } else {
+    opByte = (baseOp | 0x80) & 0xFF;
+    const status = parseInt(el('resp-status').value, 10) & 0xFF;
+    body.push(opByte, status);
+    segs.push({ cls: 'seg-op', tag: 'OP | 0x80', bytes: hx(opByte), note: `${hx(baseOp)} | 80` });
+    segs.push({ cls: 'seg-st', tag: 'STATUS', bytes: hx(status), note: STATUS_NAMES[status] || '?' });
+
+    if (status === 0) {
+      if (cmdSel === '1' || cmdSel === '3') {
+        const n = Math.max(1, parseInt(state.resp_n, 10) || 1);
+        if (state.resp_wildcard) {
+          useWildcard = true;
+          wcCount = n * 4;
+          segs.push({ cls: 'seg-pay', tag: 'DATA', bytes: `xx*${wcCount}`, note: `${n} W (cualquiera)` });
+        } else {
+          const db = parseByteList(state.resp_raw);
+          body.push(...db);
+          if (db.length) segs.push({ cls: 'seg-pay', tag: 'DATA', bytes: db.slice(0, 16).map(x => hx(x)).join(' ') + (db.length > 16 ? ' ...' : ''), note: `${db.length} B` });
+        }
+      } else if (cmdSel === '5' && state.resp_led.trim() !== '') {
+        const v = parseNum(state.resp_led, 0) & 0xFF;
+        body.push(v);
+        segs.push({ cls: 'seg-pay', tag: 'LED VAL', bytes: hx(v), note: '0b' + v.toString(2).padStart(8, '0') });
+      } else if (cmdSel === 'custom') {
+        const db = parseByteList(state.resp_raw);
+        body.push(...db);
+        if (db.length) segs.push({ cls: 'seg-pay', tag: 'DATA', bytes: db.map(x => hx(x)).join(' '), note: `${db.length} B` });
+      }
+    }
+    lastBuiltComment = `resp ${CMD_NAMES[baseOp] || ('0x' + hx(baseOp))} -> ${STATUS_NAMES[status]}`;
+  }
+
+  const realLen = body.length + wcCount + 1;
+  const declLen = (realLen + lenDelta) & 0xFFFF;
+  const lenB = u16le(declLen);
+  const ftr = badFooter ? [0xC3, 0xC3] : [0xC3, 0x3C];
+
+  let crcTok = 'crc';
+  if (!useWildcard) {
+    let c = crc8(body);
+    if (badCrc) c ^= 0x5A;
+    crcTok = hx(c);
+  }
+
+  const allSegs = [
+    { cls: 'seg-hdr', tag: 'HEADER', bytes: 'A5 5A', note: 'inicio fijo' },
+    { cls: 'seg-len', tag: 'LENGTH (LE)', bytes: lenB.map(x => hx(x)).join(' '), note: `${declLen} B${lenDelta ? ' (alterado)' : ''}` },
+    ...segs,
+    { cls: 'seg-crc', tag: 'CRC-8', bytes: crcTok, note: useWildcard ? 'calc. testbench' : (badCrc ? 'alterado ^0x5A' : 'OP..último dato') },
+    { cls: 'seg-ftr', tag: 'FOOTER', bytes: ftr.map(x => hx(x)).join(' '), note: badFooter ? 'alterado' : 'fin fijo' },
+  ];
+
+  el('segments').innerHTML = allSegs.map(s => `
+    <div class="seg ${s.cls}">
+      <div class="seg-tag">${s.tag}</div>
+      <div class="seg-bytes">${s.bytes}</div>
+      <div class="seg-note">${s.note}</div>
+    </div>`).join('');
+
+  const lineToks = ['A5', '5A', ...lenB.map(x => hx(x)), ...body.map(x => hx(x))];
+  if (useWildcard) lineToks.push(`xx*${wcCount}`);
+  lineToks.push(crcTok, ...ftr.map(x => hx(x)));
+  lastBuiltLine = `${prefix} ${lineToks.join(' ')}`;
+
+  el('out-line').textContent = lastBuiltLine;
+  el('frame-summary').innerHTML = `
+    <span>Total en línea: <code>${realLen + 6} bytes</code></span>
+    <span>LENGTH = <code>OPCODE + PAYLOAD + CRC</code> = <code>${realLen}</code>${lenDelta ? ` → declarado <code>${declLen}</code>` : ''}</span>
+  `;
+}
+
+function renderScript() {
+  const txt = [...state.scriptLines, 'expect_no_overrun'].join('\n');
+  el('script-out').textContent = txt;
+}
+
+// ---------- Decoder ----------
+function updateDecode() {
+  const raw = el('decode-in').value
+    .replace(/#.*$/gm, '')
+    .replace(/^\s*[<>]!?\s*/gm, '');
+  const toks = raw.trim().split(/[\s,;]+/).filter(Boolean);
+  const bytes = [];
+  for (const t of toks) {
+    const clean = t.toLowerCase().startsWith('0x') ? t.slice(2) : t;
+    if (!/^[0-9a-fA-F]{1,2}$/.test(clean)) continue;
+    bytes.push(parseInt(clean, 16));
+  }
+  const checks = el('decode-checks');
+  const segBox = el('decode-segments');
+  const tbl = el('decode-table');
+
+  if (bytes.length < 4) {
+    checks.innerHTML = '<span class="badge warn">Faltan bytes (mínimo 4 para HEADER + LENGTH)</span>';
+    segBox.innerHTML = '';
+    tbl.innerHTML = '';
+    return;
+  }
+
+  const hdrOk = bytes[0] === 0xA5 && bytes[1] === 0x5A;
+  const len = readU16(bytes, 2);
+  const lenRangeOk = len >= 2 && len <= 1032;
+  const expectedTotal = 2 + 2 + len + 2;
+  const complete = bytes.length >= expectedTotal;
+
+  const badge = [];
+  badge.push(`<span class="badge ${hdrOk ? 'ok' : 'err'}">HEADER ${hdrOk ? 'OK' : 'MAL'}</span>`);
+  badge.push(`<span class="badge ${lenRangeOk ? 'ok' : 'err'}">LENGTH = ${len} (${lenRangeOk ? '2..1032' : 'FUERA DE RANGO'})</span>`);
+  if (!complete) {
+    badge.push(`<span class="badge warn">TRAMA INCOMPLETA (${bytes.length}/${expectedTotal} B)</span>`);
+  }
+
+  const segs = [
+    { cls: 'seg-hdr', tag: 'HEADER', bytes: bytes.slice(0, 2).map(x => hx(x)).join(' '), note: hdrOk ? 'OK' : '≠ A5 5A' },
+    { cls: 'seg-len', tag: 'LENGTH', bytes: bytes.slice(2, 4).map(x => hx(x)).join(' '), note: `${len} B (LE)` },
+  ];
+  const rows = [];
+
+  if (bytes.length > 4) {
+    const bodyEnd = complete ? (4 + len - 1) : bytes.length;
+    const body = bytes.slice(4, bodyEnd);
+    const op = body[0];
+    const isResp = (op & 0x80) !== 0;
+    const baseOp = op & 0x7F;
+    const opName = CMD_NAMES[baseOp] || 'DESCONOCIDO';
+
+    segs.push({ cls: 'seg-op', tag: isResp ? 'OP | 0x80' : 'OPCODE', bytes: hx(op), note: isResp ? `resp ${opName} (${hx(baseOp)}|80)` : opName });
+    rows.push(['OPCODE', hx(op), isResp ? `Respuesta de ${opName} (0x${hx(baseOp)} | 0x80)` : `Request ${opName}`]);
+
+    if (isResp && body.length >= 2) {
+      const st = body[1];
+      segs.push({ cls: 'seg-st', tag: 'STATUS', bytes: hx(st), note: STATUS_NAMES[st] || '?' });
+      rows.push(['STATUS', hx(st), STATUS_NAMES[st] || 'Desconocido']);
+      const data = body.slice(2);
+      if (data.length) {
+        segs.push({ cls: 'seg-pay', tag: 'DATA', bytes: data.slice(0, 16).map(x => hx(x)).join(' ') + (data.length > 16 ? ' ...' : ''), note: `${data.length} B` });
+        rows.push(['DATA', `${data.length} bytes`, data.slice(0, 16).map(x => hx(x)).join(' ') + (data.length > 16 ? ' ...' : '')]);
+      }
+    } else if (!isResp && body.length >= 1) {
+      const pay = body.slice(1);
+      if (pay.length) {
+        segs.push({ cls: 'seg-pay', tag: 'PAYLOAD', bytes: pay.slice(0, 16).map(x => hx(x)).join(' ') + (pay.length > 16 ? ' ...' : ''), note: `${pay.length} B` });
+      }
+      if (baseOp === 1 && pay.length === 7) {
+        rows.push(['clk_divider', pay.slice(0, 4).map(x => hx(x)).join(' '), `${readU32(pay, 0)} (0x${hx(readU32(pay, 0), 8)})`]);
+        rows.push(['mode', hx(pay[4]), (pay[4] & 1) ? 'circular (bit 0 = 1)' : 'single-shot']);
+        rows.push(['num_samples', pay.slice(5, 7).map(x => hx(x)).join(' '), `${readU16(pay, 5)} muestras`]);
+      } else if (baseOp === 2 && pay.length === 12) {
+        rows.push(['src_addr', pay.slice(0, 4).map(x => hx(x)).join(' '), `0x${hx(readU32(pay, 0), 8)}`]);
+        rows.push(['dst_addr', pay.slice(4, 8).map(x => hx(x)).join(' '), `0x${hx(readU32(pay, 4), 8)}`]);
+        rows.push(['size_words', pay.slice(8, 12).map(x => hx(x)).join(' '), `${readU32(pay, 8)} palabras`]);
+      } else if ((baseOp === 3 || baseOp === 4) && pay.length >= 6) {
+        rows.push(['addr', pay.slice(0, 4).map(x => hx(x)).join(' '), `0x${hx(readU32(pay, 0), 8)}`]);
+        rows.push(['length_words', pay.slice(4, 6).map(x => hx(x)).join(' '), `${readU16(pay, 4)} palabras`]);
+        if (baseOp === 4 && pay.length > 6) {
+          rows.push(['data', `${pay.length - 6} bytes`, pay.slice(6, 22).map(x => hx(x)).join(' ') + (pay.length > 22 ? ' ...' : '')]);
+        }
+      } else if (baseOp === 5 && pay.length >= 1) {
+        rows.push(['led_op', hx(pay[0]), pay[0] === 0 ? 'SET' : (pay[0] === 1 ? 'GET' : 'inválida')]);
+        if (pay.length >= 2) rows.push(['value', hx(pay[1]), `0b${pay[1].toString(2).padStart(8, '0')}`]);
+      } else if (pay.length) {
+        rows.push(['PAYLOAD', `${pay.length} bytes`, pay.map(x => hx(x)).join(' ')]);
+      }
+    }
+
+    if (complete) {
+      const crcRx = bytes[4 + len - 1];
+      const crcCalc = crc8(body);
+      const crcOk = crcRx === crcCalc;
+      const f0 = bytes[4 + len], f1 = bytes[4 + len + 1];
+      const ftrOk = f0 === 0xC3 && f1 === 0x3C;
+      badge.push(`<span class="badge ${crcOk ? 'ok' : 'err'}">CRC ${crcOk ? 'OK' : `MAL (esp ${hx(crcCalc)}, rec ${hx(crcRx)})`}</span>`);
+      badge.push(`<span class="badge ${ftrOk ? 'ok' : 'err'}">FOOTER ${ftrOk ? 'OK' : `MAL (${hx(f0)} ${hx(f1)})`}</span>`);
+      segs.push({ cls: 'seg-crc', tag: 'CRC-8', bytes: hx(crcRx), note: crcOk ? 'OK' : `esp ${hx(crcCalc)}` });
+      segs.push({ cls: 'seg-ftr', tag: 'FOOTER', bytes: `${hx(f0)} ${hx(f1)}`, note: ftrOk ? 'OK' : '≠ C3 3C' });
+    }
+  }
+
+  checks.innerHTML = badge.join('');
+  segBox.innerHTML = segs.map(s => `
+    <div class="seg ${s.cls}">
+      <div class="seg-tag">${s.tag}</div>
+      <div class="seg-bytes">${s.bytes}</div>
+      <div class="seg-note">${s.note}</div>
+    </div>`).join('');
+  tbl.innerHTML = rows.length
+    ? '<thead><tr><th>Campo</th><th>Bytes</th><th>Interpretación</th></tr></thead><tbody>' +
+      rows.map(r => `<tr><td>${r[0]}</td><td class="mono">${r[1]}</td><td class="mono">${r[2]}</td></tr>`).join('') +
+      '</tbody>'
+    : '';
+}
+
+// ---------- Wire up ----------
+document.querySelectorAll('.tab').forEach(t => {
+  t.onclick = () => {
+    document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+    t.classList.add('active');
+    el('tab-build').classList.toggle('hidden', t.dataset.tab !== 'build');
+    el('tab-decode').classList.toggle('hidden', t.dataset.tab !== 'decode');
+  };
+});
+
+['dir', 'cmd', 'resp-status'].forEach(id => {
+  el(id).onchange = () => { renderPayloadFields(); updateBuild(); };
+});
+['custom-op', 'bad-crc', 'bad-footer', 'len-delta', 'trim-payload'].forEach(id => {
+  el(id).addEventListener('input', updateBuild);
+  el(id).addEventListener('change', updateBuild);
+});
+
+el('btn-copy').onclick = () => navigator.clipboard?.writeText(lastBuiltLine);
+el('btn-add').onclick = () => { state.scriptLines.push(lastBuiltLine); renderScript(); };
+el('btn-add-comment').onclick = () => { state.scriptLines.push(`# ${lastBuiltComment}`, lastBuiltLine); renderScript(); };
+el('btn-copy-script').onclick = () => navigator.clipboard?.writeText(el('script-out').textContent);
+el('btn-reset-script').onclick = () => {
+  state.scriptLines = ['baud 32', 'gap 0', 'skid 2', 'timeout 2000000', ''];
+  renderScript();
+};
+el('btn-dl-script').onclick = () => {
+  const blob = new Blob([el('script-out').textContent + '\n'], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'test_main_custom.txt';
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+el('decode-in').oninput = updateDecode;
+document.querySelectorAll('[data-sample]').forEach(btn => {
+  btn.onclick = () => { el('decode-in').value = btn.dataset.sample; updateDecode(); };
+});
+
+renderPayloadFields();
+updateBuild();
+renderScript();
+updateDecode();
+</script>
+</body>
+</html>

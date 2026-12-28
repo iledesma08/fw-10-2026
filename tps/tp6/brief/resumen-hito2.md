@@ -127,3 +127,56 @@ La consigna (§5) evalúa **qué patrón de diseño de la teoría se aplicó y p
 5. [ ] **`DMA` y `ADC`:** chequeo de `src`/`dst` en una sola región + single-shot `1..256`.
 6. [ ] **RTS en tramos bloqueantes:** correr `make test_main` completo y verificar `expect_no_overrun`.
 7. [ ] **Tests propios:** sumar casos en `fw/tests/` (bordes de región, `A5 A5 5A`, etc.) y documentar los patrones en el informe.
+
+---
+
+## 7. Cómo leer y armar un patrón de test (`.txt`)
+
+Los patrones se guardan en `fw/tests/<nombre>.txt` y describen qué manda el host por UART1 y qué respuesta espera del firmware.
+
+### Cabecera mínima
+
+```text
+baud 32             # clocks por bit (igual a UART1_SIM_BAUD_DIV)
+gap 0               # clocks extra de idle entre bytes
+skid 2              # bytes que el host igual manda tras ver RTS=0
+timeout 2000000     # espera max. por cada '<' o RTS (alto por el CRC del bootloader)
+```
+
+### Directivas (cómo leer cada línea)
+
+| Línea | Qué hace |
+|---|---|
+| `> A5 5A ...` | Envía esos bytes en hex (`b*N` repite `b` N veces, ej. `00*40`) |
+| `>! 55` | Envía el byte con bit de stop en `0` (*framing error*) |
+| `< A5 5A ...` | Espera exactamente esos bytes |
+| `xx` / `xx*N` | Solo en `<`: acepta cualquier valor (útil para muestras del ADC) |
+| `crc` | Solo en `<`: el testbench calcula el CRC-8 desde `OPCODE` hasta el byte anterior |
+| `wait N` | Pausa de `N` clocks sin enviar nada (útil para probar silencio) |
+| `drain N` | Espera `N` clocks y descarta lo recibido |
+| `expect_no_overrun` | Al final: falla si la UART1 perdió algún byte en toda la prueba |
+
+### Generar tramas con `cmdframe.py` (sin calcular `LENGTH` ni `CRC` a mano)
+
+```bash
+C="python3 fw/tools/cmdframe.py"
+
+$C req  05 00 55                    # LED SET 0x55 (linea '>')
+$C resp 85 00                       # respuesta OK (linea '<')
+$C resp 81 00 00 --crc-token        # escribe 'crc' en vez del byte calculado
+$C req  05 00 55 --bad-crc          # CRC alterado (prueba ERROR_CRC)
+$C req  05 00 55 --bad-footer       # FOOTER alterado (prueba ERROR_LENGTH)
+$C req  05 00 55 --len-delta 3      # LENGTH +3 -> trama incompleta (probar con wait 150000)
+```
+
+*(Los campos multi-byte van siempre en **little-endian**. Para payloads variables como el ADC se reemplazan los bytes de datos por `xx*N` y se deja `crc`.)*
+
+### Cómo correrlo
+
+```bash
+make test_main UART1_SCRIPT=fw/tests/<nombre>.txt
+make test_main UART1_SCRIPT=fw/tests/<nombre>.txt VERBOSE=1       # imprime cada byte
+make test_main UART1_SCRIPT=fw/tests/<nombre>.txt MAX_CYCLES=30000000
+```
+
+> **Cuidado con `run_test.sh`:** si la ruta de `UART1_SCRIPT` no existe, el script **no da error** y omite `+UART1_SCRIPT`, dejando al firmware girando hasta `MAX_CYCLES` esperando bytes. Conviene verificar que el archivo exista antes de correr el comando.
