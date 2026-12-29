@@ -8,6 +8,7 @@
 #include "led.h"
 #include "strutils.h"
 #include <stddef.h>
+#include <stdint.h>
 
 /* ==================== Helpers little-endian ==================== */
 
@@ -119,7 +120,24 @@ static uint8_t cmd_dma(const uint8_t *payload, uint16_t payload_len,
 
 static uint8_t cmd_mem_read(const uint8_t *payload, uint16_t payload_len,
                             uint8_t *resp_data, uint16_t *resp_len) {
-  return STATUS_ERROR_UNKNOWN_OPCODE;
+  if (payload_len != 6) {
+    return STATUS_ERROR_LENGTH;
+  }
+
+  uint32_t addr = read_u32_le(&payload[0]);
+  uint16_t length_words = read_u16_le(&payload[4]);
+
+  if (length_words < 1 || length_words > 256 ||
+      !addr_range_valid(addr, length_words)) {
+    return STATUS_ERROR_INVALID_PARAM;
+  }
+
+  const volatile uint32_t *src = (const volatile uint32_t *)(uintptr_t)addr;
+  for (uint16_t i = 0; i < length_words; i++) {
+    write_u32_le(&resp_data[i * 4u], src[i]);
+  }
+  *resp_len = (uint16_t)(length_words * 4u);
+  return STATUS_OK;
 }
 
 static uint8_t cmd_mem_write(const uint8_t *payload, uint16_t payload_len,
