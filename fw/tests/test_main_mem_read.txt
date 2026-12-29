@@ -1,0 +1,50 @@
+baud 32
+gap 0
+skid 2
+timeout 2000000
+
+# MEM_READ 0x00030000, 128 palabras (512 B) -> OK
+> A5 5A 08 00 03 00 00 03 00 80 00 AE C3 3C
+< A5 5A 03 02 83 00 xx*512 crc C3 3C
+
+# lectura maxima (256 palabras = 1024 B) -> OK
+> A5 5A 08 00 03 00 00 03 00 00 01 1F C3 3C
+< A5 5A 03 04 83 00 xx*1024 crc C3 3C
+
+# borde valido: ultima palabra de DATA (0x0003FFFC, 1 palabra) -> OK
+> A5 5A 08 00 03 FC FF 03 00 01 00 E0 C3 3C
+< A5 5A 07 00 83 00 xx*4 crc C3 3C
+
+# MEM_READ 0x00030000, 257 palabras (cantidad de palabras invalida) -> ERROR_INVALID_PARAM
+> A5 5A 08 00 03 00 00 03 00 01 01 0A C3 3C
+< A5 5A 03 00 83 04 42 C3 3C
+
+# MEM_READ 0x00030000, 0 palabras (cantidad de palabras invalida) -> ERROR_INVALID_PARAM
+> A5 5A 08 00 03 00 00 03 00 00 00 18 C3 3C
+< A5 5A 03 00 83 04 42 C3 3C
+
+# MEM_READ 0x00080000 (fuera del mapa), 128 palabras -> ERROR_INVALID_PARAM
+> A5 5A 08 00 03 00 00 08 00 80 00 24 C3 3C
+< A5 5A 03 00 83 04 42 C3 3C
+
+# MEM_READ 0x00040003 (no alineada), 128 palabras -> ERROR_INVALID_PARAM
+> A5 5A 08 00 03 03 00 04 00 80 00 B7 C3 3C
+< A5 5A 03 00 83 04 42 C3 3C
+
+# cruza INST -> DATA (0x0001FFFC, 2 palabras) -> ERROR_INVALID_PARAM
+> A5 5A 08 00 03 FC FF 01 00 02 00 F3 C3 3C
+< A5 5A 03 00 83 04 42 C3 3C
+
+# cruza DATA -> REG_FILE (0x0003FFFC, 2 palabras) -> ERROR_INVALID_PARAM
+> A5 5A 08 00 03 FC FF 03 00 02 00 DF C3 3C
+< A5 5A 03 00 83 04 42 C3 3C
+
+# termina fuera del mapa (0x0005FFFC, 2 palabras) -> ERROR_INVALID_PARAM
+> A5 5A 08 00 03 FC FF 05 00 02 00 AB C3 3C
+< A5 5A 03 00 83 04 42 C3 3C
+
+# payload de 5 bytes (incompleto) -> ERROR_LENGTH
+> A5 5A 07 00 03 00 00 03 00 01 6E C3 3C
+< A5 5A 03 00 83 02 50 C3 3C
+
+expect_no_overrun
