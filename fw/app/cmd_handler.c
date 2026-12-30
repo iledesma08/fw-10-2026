@@ -132,6 +132,9 @@ static uint8_t cmd_mem_read(const uint8_t *payload, uint16_t payload_len,
     return STATUS_ERROR_INVALID_PARAM;
   }
 
+  /* Conversion de addr a puntero */
+  /* volatile evita que GCC cachee u omita la lectura si `addr` cae en un
+   * registro MMIO */
   const volatile uint32_t *src = (const volatile uint32_t *)(uintptr_t)addr;
   for (uint16_t i = 0; i < length_words; i++) {
     write_u32_le(&resp_data[i * 4u], src[i]);
@@ -142,7 +145,30 @@ static uint8_t cmd_mem_read(const uint8_t *payload, uint16_t payload_len,
 
 static uint8_t cmd_mem_write(const uint8_t *payload, uint16_t payload_len,
                              uint8_t *resp_data, uint16_t *resp_len) {
-  return STATUS_ERROR_UNKNOWN_OPCODE;
+  if (payload_len < 6) {
+    return STATUS_ERROR_LENGTH;
+  }
+
+  uint32_t addr = read_u32_le(&payload[0]);
+  uint16_t length_words = read_u16_le(&payload[4]);
+
+  if (payload_len != 6u + 4u * (uint32_t)length_words) {
+    return STATUS_ERROR_LENGTH;
+  }
+
+  if (length_words < 1 || length_words > 256 ||
+      !addr_range_valid(addr, length_words) ||
+      /* Como es una op de escritura, hay que cuidar la direccion de reset */
+      range_hits_reset(addr, length_words)) {
+    return STATUS_ERROR_INVALID_PARAM;
+  }
+
+  volatile uint32_t *dst = (volatile uint32_t *)(uintptr_t)addr;
+  for (uint16_t i = 0; i < length_words; i++) {
+    dst[i] = read_u32_le(&payload[6u + i * 4u]);
+  }
+  *resp_len = 0; /* No hay response */
+  return STATUS_OK;
 }
 
 static uint8_t cmd_led(const uint8_t *payload, uint16_t payload_len,
