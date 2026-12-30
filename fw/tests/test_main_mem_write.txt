@@ -1,0 +1,75 @@
+baud 32
+gap 0
+skid 2
+timeout 2000000
+
+# ===== escrituras validas y verificacion con MEM_READ =====
+
+# MEM_WRITE 0x00030000 (4 palabras) -> OK
+> A5 5A 18 00 04 00 00 03 00 04 00 44 33 22 11 11 11 11 11 00 00 00 00 FF FF FF FF 39 C3 3C
+< A5 5A 03 00 84 00 35 C3 3C
+# MEM_READ 0x00030000 (4 palabras) -> mismos datos escritos
+> A5 5A 08 00 03 00 00 03 00 04 00 4C C3 3C
+< A5 5A 13 00 83 00 44 33 22 11 11 11 11 11 00 00 00 00 FF FF FF FF 3B C3 3C
+
+# borde valido: ultima palabra de DATA (0x0003FFFC, 1 palabra) -> OK
+> A5 5A 0C 00 04 FC FF 03 00 01 00 22 22 22 22 24 C3 3C
+< A5 5A 03 00 84 00 35 C3 3C
+# MEM_READ 0x0003FFFC (1 palabra) -> 0x22222222
+> A5 5A 08 00 03 FC FF 03 00 01 00 E0 C3 3C
+< A5 5A 07 00 83 00 22 22 22 22 25 C3 3C
+
+# MEM_WRITE con A5 y 5A sueltos en el payload (nunca A5 5A seguidos) -> OK
+> A5 5A 10 00 04 00 01 03 00 02 00 A5 A5 00 5A 5A A5 00 5A A8 C3 3C
+< A5 5A 03 00 84 00 35 C3 3C
+# MEM_READ 0x00030100 (2 palabras) -> mismos datos
+> A5 5A 08 00 03 00 01 03 00 02 00 50 C3 3C
+< A5 5A 0B 00 83 00 A5 A5 00 5A 5A A5 00 5A 58 C3 3C
+
+# ===== errores de longitud (ERROR_LENGTH = 0x02) =====
+
+# payload de 5 bytes (< 6 B) -> ERROR_LENGTH
+> A5 5A 07 00 04 00 00 03 00 01 B1 C3 3C
+< A5 5A 03 00 84 02 3B C3 3C
+
+# menos datos que length_words (declara 2 palabras, manda 1) -> ERROR_LENGTH
+> A5 5A 0C 00 04 00 00 03 00 02 00 01 00 00 00 CE C3 3C
+< A5 5A 03 00 84 02 3B C3 3C
+
+# ===== validaciones de parametros y bus (ERROR_INVALID_PARAM = 0x04) =====
+
+# length_words = 0 (con 0 bytes de datos) -> ERROR_INVALID_PARAM
+> A5 5A 08 00 04 00 00 03 00 00 00 0B C3 3C
+< A5 5A 03 00 84 04 29 C3 3C
+
+# fuera del mapa (0x00080000, 1 palabra) -> ERROR_INVALID_PARAM
+> A5 5A 0C 00 04 00 00 08 00 01 00 11 11 11 11 83 C3 3C
+< A5 5A 03 00 84 04 29 C3 3C
+
+# direccion no alineada (0x00040003, 1 palabra) -> ERROR_INVALID_PARAM
+> A5 5A 0C 00 04 03 00 04 00 01 00 11 11 11 11 EF C3 3C
+< A5 5A 03 00 84 04 29 C3 3C
+
+# cruza INST -> DATA (0x0001FFFC, 2 palabras) -> ERROR_INVALID_PARAM
+> A5 5A 10 00 04 FC FF 01 00 02 00 11 11 11 11 22 22 22 22 DF C3 3C
+< A5 5A 03 00 84 04 29 C3 3C
+
+# cruza DATA -> REG_FILE (0x0003FFFC, 2 palabras) -> ERROR_INVALID_PARAM
+> A5 5A 10 00 04 FC FF 03 00 02 00 11 11 11 11 22 22 22 22 65 C3 3C
+< A5 5A 03 00 84 04 29 C3 3C
+
+# termina fuera del mapa (0x0005FFFC, 2 palabras) -> ERROR_INVALID_PARAM
+> A5 5A 10 00 04 FC FF 05 00 02 00 11 11 11 11 22 22 22 22 AC C3 3C
+< A5 5A 03 00 84 04 29 C3 3C
+
+# ===== proteccion REG_MCU_RESET (0x00040014) =====
+
+# write directo a REG_MCU_RESET (0x00040014, 1 palabra) -> ERROR_INVALID_PARAM
+> A5 5A 0C 00 04 14 00 04 00 01 00 01 00 00 00 F9 C3 3C
+< A5 5A 03 00 84 04 29 C3 3C
+
+# write solapado que incluye REG_MCU_RESET (0x00040010, 2 palabras) -> ERROR_INVALID_PARAM
+> A5 5A 10 00 04 10 00 04 00 02 00 00 00 00 00 01 00 00 00 85 C3 3C
+< A5 5A 03 00 84 04 29 C3 3C
+
+expect_no_overrun
