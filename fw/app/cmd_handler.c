@@ -115,7 +115,30 @@ static uint8_t cmd_adc(const uint8_t *payload, uint16_t payload_len,
 
 static uint8_t cmd_dma(const uint8_t *payload, uint16_t payload_len,
                        uint8_t *resp_data, uint16_t *resp_len) {
-  return STATUS_ERROR_UNKNOWN_OPCODE;
+  (void)resp_data; // La respuesta no tiene datos
+
+  if (payload_len != 12) {
+    return STATUS_ERROR_LENGTH;
+  }
+
+  /* dma_copy espera void *dst, no const volatile uint32_t *.
+   * addr_range_valid y range_hits_reset reciben uint32_t (evitar castear ida y
+   * vuelta)
+   * Conviene dejar src y dst como uint32_t y castear recién al llamar a
+   * dma_copy() */
+  uint32_t src = read_u32_le(&payload[0]);
+  uint32_t dst = read_u32_le(&payload[4]);
+  uint32_t size_words = read_u32_le(&payload[8]);
+
+  if (size_words == 0 || !addr_range_valid(src, size_words) ||
+      !addr_range_valid(dst, size_words) || range_hits_reset(dst, size_words)) {
+    return STATUS_ERROR_INVALID_PARAM;
+  }
+
+  dma_copy((const void *)(uintptr_t)src, (void *)(uintptr_t)dst, size_words);
+
+  *resp_len = 0; /* No hay response */
+  return STATUS_OK;
 }
 
 static uint8_t cmd_mem_read(const uint8_t *payload, uint16_t payload_len,
@@ -145,6 +168,8 @@ static uint8_t cmd_mem_read(const uint8_t *payload, uint16_t payload_len,
 
 static uint8_t cmd_mem_write(const uint8_t *payload, uint16_t payload_len,
                              uint8_t *resp_data, uint16_t *resp_len) {
+  (void)resp_data; // La respuesta no tiene datos
+
   if (payload_len < 6) {
     return STATUS_ERROR_LENGTH;
   }
